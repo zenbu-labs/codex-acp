@@ -42,6 +42,7 @@ function reviewFacts(event: GuardianApprovalReviewNotification, report: ToolFact
     return {
         toolCallId: guardianApprovalReviewToolCallId(event.reviewId),
         report,
+        guardianReview: {targetItemId: event.targetItemId, review: event.review},
         ...(report === "start" ? {kind: "think" as const, title: "Guardian Review"} : {}),
         status: toAcpGuardianApprovalReviewStatus(event.review.status),
         input: {action: event.action},

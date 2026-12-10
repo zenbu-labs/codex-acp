@@ -90,6 +90,7 @@ export class AcpToolCallRenderer {
             ...(facts.terminalInput === undefined ? {} : {terminal_input: {data: facts.terminalInput, terminal_id: terminalId}}),
             ...(facts.terminalOutput === undefined ? {} : this.outputChunk(terminalId, facts.terminalOutput, true)),
             ...(facts.terminalExit === undefined ? {} : terminalExit(terminalId, facts.terminalExit.exitCode)),
+            ...(facts.guardianReview && {"zenbu-labs/guardianReview": facts.guardianReview}),
             ...mcpMeta(facts),
         };
         if (facts.subagent) meta = withAirMeta(meta, AIR_SUBAGENT_KEY, true);
