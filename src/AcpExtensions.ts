@@ -156,6 +156,9 @@ export type SessionSteerRequest = {
         steering?: {
             /** Leave idle input unconsumed so the host can own a normal prompt lifecycle. */
             idleBehavior?: "promptRequired";
+            // fixme: placeholder copy
+            /** The client's id for the steered message. Once Codex records the message, a v1 session also receives it as a `user_message_chunk` with this `messageId`. */
+            messageId?: string;
         };
     };
 }

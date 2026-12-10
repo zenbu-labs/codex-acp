@@ -2002,7 +2002,7 @@ export class CodexAcpServer {
             if (entry.sessionId === sessionState.sessionId
                 && isInsertedUserMessage(event, sessionState.sessionId, clientUserMessageId)) {
                 if (!entry.hasLanded) {
-                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt);
+                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt, entry.clientMessageId);
                     entry.inserted();
                 }
                 if (event.method === "item/completed") {
@@ -2023,13 +2023,15 @@ export class CodexAcpServer {
         }
     }
 
+    // fixme: placeholder copy
     /**
-     * Shows landed steering input on v2. An elicitation reply stays in its form summary.
+     * Shows landed steering input on v2, and on v1 when the client gave the steer its own
+     * `messageId`. An elicitation reply stays in its form summary.
      */
-    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[]): Promise<void> {
+    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[], clientMessageId = false): Promise<void> {
         if (isAsyncQuestionReplyPrompt(prompt)) return;
         const session = new ACPSessionConnection(this.connection, sessionId);
-        if (session.protocolVersion !== 2) {
+        if (session.protocolVersion !== 2 && !clientMessageId) {
             return;
         }
         try {
@@ -3736,7 +3738,7 @@ export class CodexAcpServer {
         insertion?: V2SteeringPrompt,
         reservation?: TurnStartReservation,
     ): Promise<SessionSteeringResponse> {
-        const clientUserMessageId = insertion?.messageId ?? randomUUID();
+        const clientUserMessageId = insertion?.messageId ?? params._meta?.steering?.messageId ?? randomUUID();
         try {
             const result = await this.tryInjectSteeringRequest(params, clientUserMessageId, insertion);
             if (result !== null) return result;
@@ -3806,7 +3808,7 @@ export class CodexAcpServer {
         clientUserMessageId: string,
         waitForInsertion = false,
     ): Promise<boolean> {
-        const landing = new SteerLanding(params.sessionId, turnId, params.prompt);
+        const landing = new SteerLanding(params.sessionId, turnId, params.prompt, params._meta?.steering?.messageId !== undefined);
         this.pendingSteerLandings.set(clientUserMessageId, landing);
         const delivery = this.sendSteerToActiveTurn(params, turnId, sessionState, clientUserMessageId, landing);
         if (!waitForInsertion) return await delivery;
@@ -3867,7 +3869,7 @@ export class CodexAcpServer {
         await this.startNewTurnFromExternalPrompt(params, "Steering", undefined, {
             clientUserMessageId,
             onInserted: async () => {
-                await this.emitLiveSteerUserMessage(params.sessionId, clientUserMessageId, params.prompt);
+                await this.emitLiveSteerUserMessage(params.sessionId, clientUserMessageId, params.prompt, params._meta?.steering?.messageId !== undefined);
             },
         }, reservation);
         return {outcome: "startedNewTurn"};
@@ -3988,11 +3990,16 @@ export class CodexAcpServer {
         if (idleBehavior !== undefined && idleBehavior !== "promptRequired") {
             throw RequestError.invalidParams(undefined, "unsupported steering idleBehavior");
         }
+        // Ignored unless it is a non-empty string, so requests that sent anything else before stay valid.
+        const messageId = typeof steering?.["messageId"] === "string" && steering["messageId"] ? steering["messageId"] : undefined;
         return {
             sessionId: sessionId,
             prompt: prompt as acp.ContentBlock[],
-            ...(idleBehavior === "promptRequired" ? {
-                _meta: {steering: {idleBehavior}},
+            ...(idleBehavior === "promptRequired" || messageId !== undefined ? {
+                _meta: {steering: {
+                    ...(idleBehavior === "promptRequired" ? {idleBehavior} : {}),
+                    ...(messageId !== undefined ? {messageId} : {}),
+                }},
             } : {}),
         };
     }

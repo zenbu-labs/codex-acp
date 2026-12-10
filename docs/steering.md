@@ -32,7 +32,7 @@ distinguish support for a specific optional behavior, so clients check the adapt
 {
   "sessionId": "session-id",
   "prompt": [{ "type": "text", "text": "Adjust the plan" }],
-  "_meta": { "steering": { "idleBehavior": "promptRequired" } }
+  "_meta": { "steering": { "idleBehavior": "promptRequired", "messageId": "client-message-id" } }
 }
 ```
 
@@ -40,6 +40,8 @@ distinguish support for a specific optional behavior, so clients check the adapt
   `invalidRequest` when the active model has no image input support.
 - `_meta` is optional and may be `null`.
 - An `idleBehavior` value other than `"promptRequired"` is rejected with `invalidParams`.
+- `messageId` is optional: the client's id for the steered message, unique within the
+  session. A value that is not a non-empty string is ignored.
 - Steers for one session are serialized in arrival order; steers for different sessions run
   concurrently.
 
@@ -51,6 +53,18 @@ distinguish support for a specific optional behavior, so clients check the adapt
 | `startedNewTurn` | No turn was running, and the adapter started one with the steer content. The response arrives once the turn is running; the turn's output follows the usual session updates, and its completion, usage, and failure reporting belong to that turn, not to this response. |
 | `promptRequired` | Returned with `reason: "noRunningTurn"` when the client opted into `idleBehavior: "promptRequired"` and no turn can accept the input, including while the original prompt is waiting for plan approval. The input is not consumed and no turn is started. |
 | `failed` | The steer could not be applied due to an unexpected error. Errors the protocol defines are thrown as JSON-RPC errors instead. |
+
+<!-- fixme: placeholder copy -->
+## Knowing when Codex takes the input in
+
+`injected` means Codex accepted the input for the running turn. Codex records it, and the
+model sees it, at the turn's next step, for example after the running tool call finishes.
+
+On ACP v2 the adapter sends the input as a `user_message_chunk` once Codex records it. On
+ACP v1 it does the same when the request set `_meta.steering.messageId`, and the chunk carries
+that `messageId`, so the client can tell which steer landed. Without `messageId`, a v1 client
+receives no update for the steer. If the turn ends before Codex records the input, no chunk
+is sent.
 
 ## Host-owned idle fallback
 
