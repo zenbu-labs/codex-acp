@@ -36,6 +36,17 @@
             ],
             "cwd": "/test/project"
           }
+        },
+        "_meta": {
+          "zenbu-labs/guardianReview": {
+            "targetItemId": "command-1",
+            "review": {
+              "status": "inProgress",
+              "riskLevel": "medium",
+              "userAuthorization": "unknown",
+              "rationale": "Checking whether this command should run automatically."
+            }
+          }
         }
       }
     }
@@ -65,7 +76,18 @@
               "text": "Status: Approved\nRisk: low\nAuthorization: medium\nRationale: The command only lists files."
             }
           }
-        ]
+        ],
+        "_meta": {
+          "zenbu-labs/guardianReview": {
+            "targetItemId": "command-1",
+            "review": {
+              "status": "approved",
+              "riskLevel": "low",
+              "userAuthorization": "medium",
+              "rationale": "The command only lists files."
+            }
+          }
+        }
       }
     }
   ]
