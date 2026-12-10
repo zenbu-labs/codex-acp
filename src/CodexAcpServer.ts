@@ -2002,7 +2002,7 @@ export class CodexAcpServer {
             if (entry.sessionId === sessionState.sessionId
                 && isInsertedUserMessage(event, sessionState.sessionId, clientUserMessageId)) {
                 if (!entry.hasLanded) {
-                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt);
+                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt, entry.clientMessageId);
                     entry.inserted();
                 }
                 if (event.method === "item/completed") {
@@ -2023,18 +2023,22 @@ export class CodexAcpServer {
         }
     }
 
+    // fixme: placeholder copy
     /**
-     * Shows landed steering input on v2. An elicitation reply stays in its form summary.
+     * Shows landed steering input on v2 under the id Codex stored, so replay matches it, and on
+     * v1 under `v1MessageId`, the id the client gave an injected steer. An elicitation reply
+     * stays in its form summary.
      */
-    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[]): Promise<void> {
+    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[], v1MessageId?: string): Promise<void> {
         if (isAsyncQuestionReplyPrompt(prompt)) return;
         const session = new ACPSessionConnection(this.connection, sessionId);
-        if (session.protocolVersion !== 2) {
+        const id = session.protocolVersion === 2 ? messageId : v1MessageId;
+        if (id === undefined) {
             return;
         }
         try {
             for (const block of prompt) {
-                await session.update(createUserMessageChunk(block, messageId));
+                await session.update(createUserMessageChunk(block, id));
             }
         } catch (error) {
             logger.error(`Failed to send the steered user message for session ${sessionId}`, error);
@@ -3736,6 +3740,7 @@ export class CodexAcpServer {
         insertion?: V2SteeringPrompt,
         reservation?: TurnStartReservation,
     ): Promise<SessionSteeringResponse> {
+        // A client's `_meta.steering.messageId` stays off the Codex side: Codex persists this id, and ids must not collide across sessions.
         const clientUserMessageId = insertion?.messageId ?? randomUUID();
         try {
             const result = await this.tryInjectSteeringRequest(params, clientUserMessageId, insertion);
@@ -3806,7 +3811,7 @@ export class CodexAcpServer {
         clientUserMessageId: string,
         waitForInsertion = false,
     ): Promise<boolean> {
-        const landing = new SteerLanding(params.sessionId, turnId, params.prompt);
+        const landing = new SteerLanding(params.sessionId, turnId, params.prompt, params._meta?.steering?.messageId);
         this.pendingSteerLandings.set(clientUserMessageId, landing);
         const delivery = this.sendSteerToActiveTurn(params, turnId, sessionState, clientUserMessageId, landing);
         if (!waitForInsertion) return await delivery;
@@ -3988,11 +3993,16 @@ export class CodexAcpServer {
         if (idleBehavior !== undefined && idleBehavior !== "promptRequired") {
             throw RequestError.invalidParams(undefined, "unsupported steering idleBehavior");
         }
+        // Ignored unless it is a non-empty string, so requests that sent anything else before stay valid.
+        const messageId = typeof steering?.["messageId"] === "string" && steering["messageId"] ? steering["messageId"] : undefined;
         return {
             sessionId: sessionId,
             prompt: prompt as acp.ContentBlock[],
-            ...(idleBehavior === "promptRequired" ? {
-                _meta: {steering: {idleBehavior}},
+            ...(idleBehavior === "promptRequired" || messageId !== undefined ? {
+                _meta: {steering: {
+                    ...(idleBehavior === "promptRequired" ? {idleBehavior} : {}),
+                    ...(messageId !== undefined ? {messageId} : {}),
+                }},
             } : {}),
         };
     }

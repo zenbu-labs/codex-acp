@@ -160,6 +160,27 @@ describe('_session/steering over ACP v2', () => {
         expect(stateUpdates(transcript)).toEqual([{state: "running"}, {state: "idle", stopReason: "cancelled"}]);
     });
 
+    it('lands a steer that sets _meta.steering.messageId under the id Codex stored, as replay does', async () => {
+        const client = await connectSession();
+        closeClient = () => client.connection.close();
+        await runPromptToCompletion(client);
+        const steerClientId = captureSteerClientId(client);
+        client.emit(turnStarted("turn-2"));
+        await settle();
+        const start = client.transcript.length;
+
+        await expect(client.request(SESSION_STEERING_METHOD, {
+            sessionId,
+            prompt: [{type: "text", text: "also do this"}],
+            _meta: {steering: {messageId: "client-steer-1"}},
+        })).resolves.toEqual({outcome: "injected"});
+        client.emit(itemStarted(userMessageItem(steerClientId.captured(), "also do this")));
+        await settle();
+        expect(userMessageChunks(client.transcript.slice(start))).toEqual([
+            {sessionUpdate: "user_message_chunk", messageId: steerClientId.captured(), content: {type: "text", text: "also do this"}},
+        ]);
+    });
+
     it('starts a new turn with running/user_message/idle when there is nothing to steer', async () => {
         const client = await connectSession();
         closeClient = () => client.connection.close();

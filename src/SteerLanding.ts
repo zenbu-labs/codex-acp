@@ -8,7 +8,9 @@ export class SteerLanding {
     hasLanded = false;
     private resolve: (result: SteerLandingResult) => void = () => {};
 
-    constructor(readonly sessionId: string, readonly turnId: string, readonly prompt: acp.ContentBlock[]) {
+    // fixme: placeholder copy
+    /** `clientMessageId` is the id a v1 client gave the steer; the landed message is sent to it under that id. */
+    constructor(readonly sessionId: string, readonly turnId: string, readonly prompt: acp.ContentBlock[], readonly clientMessageId?: string) {
         this.result = new Promise(resolve => { this.resolve = resolve; });
     }
 
