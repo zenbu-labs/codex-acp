@@ -40,8 +40,9 @@ distinguish support for a specific optional behavior, so clients check the adapt
   `invalidRequest` when the active model has no image input support.
 - `_meta` is optional and may be `null`.
 - An `idleBehavior` value other than `"promptRequired"` is rejected with `invalidParams`.
-- `messageId` is optional: the client's id for the steered message, unique within the
-  session. A value that is not a non-empty string is ignored.
+- `messageId` is optional: the client's id for the steered message. It is only used in
+  updates to the client, never sent to Codex. A value that is not a non-empty string is
+  ignored.
 - Steers for one session are serialized in arrival order; steers for different sessions run
   concurrently.
 
@@ -61,10 +62,11 @@ distinguish support for a specific optional behavior, so clients check the adapt
 model sees it, at the turn's next step, for example after the running tool call finishes.
 
 On ACP v2 the adapter sends the input as a `user_message_chunk` once Codex records it. On
-ACP v1 it does the same when the request set `_meta.steering.messageId`, and the chunk carries
-that `messageId`, so the client can tell which steer landed. Without `messageId`, a v1 client
-receives no update for the steer. If the turn ends before Codex records the input, no chunk
-is sent.
+ACP v1 it does the same for an `injected` steer when the request set
+`_meta.steering.messageId`, and the chunk carries that `messageId`, so the client can tell
+which steer landed. Without `messageId`, or when the steer started a new turn
+(`startedNewTurn`), a v1 client receives no update for the steer. If the turn ends before
+Codex records the input, no chunk is sent.
 
 ## Host-owned idle fallback
 

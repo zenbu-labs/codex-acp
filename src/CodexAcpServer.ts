@@ -2002,7 +2002,7 @@ export class CodexAcpServer {
             if (entry.sessionId === sessionState.sessionId
                 && isInsertedUserMessage(event, sessionState.sessionId, clientUserMessageId)) {
                 if (!entry.hasLanded) {
-                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt, entry.clientMessageId);
+                    await this.emitLiveSteerUserMessage(sessionState.sessionId, entry.clientMessageId ?? clientUserMessageId, entry.prompt, entry.clientMessageId !== undefined);
                     entry.inserted();
                 }
                 if (event.method === "item/completed") {
@@ -2025,8 +2025,8 @@ export class CodexAcpServer {
 
     // fixme: placeholder copy
     /**
-     * Shows landed steering input on v2, and on v1 when the client gave the steer its own
-     * `messageId`. An elicitation reply stays in its form summary.
+     * Shows landed steering input on v2, and on v1 for an injected steer the client gave its
+     * own `messageId`. An elicitation reply stays in its form summary.
      */
     private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[], clientMessageId = false): Promise<void> {
         if (isAsyncQuestionReplyPrompt(prompt)) return;
@@ -3738,7 +3738,8 @@ export class CodexAcpServer {
         insertion?: V2SteeringPrompt,
         reservation?: TurnStartReservation,
     ): Promise<SessionSteeringResponse> {
-        const clientUserMessageId = insertion?.messageId ?? params._meta?.steering?.messageId ?? randomUUID();
+        // A client's `_meta.steering.messageId` stays off the Codex side: Codex persists this id, and ids must not collide across sessions.
+        const clientUserMessageId = insertion?.messageId ?? randomUUID();
         try {
             const result = await this.tryInjectSteeringRequest(params, clientUserMessageId, insertion);
             if (result !== null) return result;
@@ -3808,7 +3809,7 @@ export class CodexAcpServer {
         clientUserMessageId: string,
         waitForInsertion = false,
     ): Promise<boolean> {
-        const landing = new SteerLanding(params.sessionId, turnId, params.prompt, params._meta?.steering?.messageId !== undefined);
+        const landing = new SteerLanding(params.sessionId, turnId, params.prompt, params._meta?.steering?.messageId);
         this.pendingSteerLandings.set(clientUserMessageId, landing);
         const delivery = this.sendSteerToActiveTurn(params, turnId, sessionState, clientUserMessageId, landing);
         if (!waitForInsertion) return await delivery;
@@ -3869,7 +3870,7 @@ export class CodexAcpServer {
         await this.startNewTurnFromExternalPrompt(params, "Steering", undefined, {
             clientUserMessageId,
             onInserted: async () => {
-                await this.emitLiveSteerUserMessage(params.sessionId, clientUserMessageId, params.prompt, params._meta?.steering?.messageId !== undefined);
+                await this.emitLiveSteerUserMessage(params.sessionId, clientUserMessageId, params.prompt);
             },
         }, reservation);
         return {outcome: "startedNewTurn"};

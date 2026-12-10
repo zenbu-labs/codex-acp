@@ -71,15 +71,37 @@ describe('_session/steering over ACP v1', () => {
             _meta: {steering: {messageId: "client-steer-1"}},
         });
         expect(steerResult).toEqual({outcome: "injected"});
-        expect(steerClientId.captured()).toBe("client-steer-1");
+        // Codex gets an id of the adapter's own, never the client's.
+        expect(steerClientId.captured()).toEqual(expect.any(String));
+        expect(steerClientId.captured()).not.toBe("client-steer-1");
         // Nothing is shown until Codex records the message.
         expect(userMessageChunks(client.transcript.slice(start))).toEqual([]);
 
-        client.emit(itemStarted(userMessageItem("client-steer-1", "also do this")));
+        client.emit(itemStarted(userMessageItem(steerClientId.captured(), "also do this")));
         await settle();
         expect(userMessageChunks(client.transcript.slice(start))).toEqual([
             {sessionUpdate: "user_message_chunk", messageId: "client-steer-1", content: {type: "text", text: "also do this"}},
         ]);
+    });
+
+    it('sends nothing for a steer with a client messageId that started a new turn', async () => {
+        const client = await connectSession(1);
+        closeClient = () => client.connection.close();
+
+        const steerPromise = client.request(SESSION_STEERING_METHOD, {
+            sessionId,
+            prompt: [{type: "text", text: "start fresh"}],
+            _meta: {steering: {messageId: "client-steer-1"}},
+        });
+        await vi.waitFor(() => expect(client.turnStartParams).toHaveLength(1));
+        const clientUserMessageId = client.turnStartParams[0]!["clientUserMessageId"] as string;
+        expect(clientUserMessageId).not.toBe("client-steer-1");
+        client.emit(turnStarted());
+        await expect(steerPromise).resolves.toEqual({outcome: "startedNewTurn"});
+
+        client.emit(itemCompleted(userMessageItem(clientUserMessageId, "start fresh")));
+        await settle();
+        expect(userMessageChunks(client.transcript)).toEqual([]);
     });
 
     it.each([undefined, 7, ""])('sends nothing when a steer lands without a client messageId (%j)', async (messageId) => {
