@@ -1,3 +1,4 @@
+import type {ItemGuardianApprovalReviewStartedNotification} from "../app-server/v2";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type {ContextCompactionMetadata} from "../ContextCompactionMeta";
 
@@ -42,6 +43,7 @@ export type ToolFacts = {
     terminalExit?: {exitCode: number | null};
     mcp?: boolean;
     subagent?: boolean;
+    guardianReview?: Pick<ItemGuardianApprovalReviewStartedNotification, "targetItemId" | "review">;
     contextCompaction?: ContextCompactionMetadata;
     /** The fields of a client that is not AIR, where they differ from the fields above. */
     standard?: StandardToolCallFields;

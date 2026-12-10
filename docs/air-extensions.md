@@ -1563,3 +1563,5 @@ The adapter does not send these keys to any client:
 - the plan review `_meta.codex.kind` and `_meta.codex.planItemId`;
 - the permission `_meta.permission`, replaced by `_meta.jetbrains.air.permission`;
 - the diff `_meta.jetbrains.air.diffStats`.
+
+Guardian review tool reports include `_meta["zenbu-labs/guardianReview"] = { targetItemId, review }` on start and whenever the verdict changes. The target is the reviewed Codex item ID or null. The review contains the Codex status and nullable risk level, user authorization and rationale. A completion received without a start carries the same metadata.

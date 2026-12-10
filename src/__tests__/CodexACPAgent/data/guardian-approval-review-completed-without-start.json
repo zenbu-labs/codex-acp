@@ -33,6 +33,17 @@
             "protocol": "https",
             "port": 443
           }
+        },
+        "_meta": {
+          "zenbu-labs/guardianReview": {
+            "targetItemId": null,
+            "review": {
+              "status": "denied",
+              "riskLevel": "high",
+              "userAuthorization": "low",
+              "rationale": "The network target is not permitted."
+            }
+          }
         }
       }
     }

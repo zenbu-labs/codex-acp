@@ -304,6 +304,17 @@
           "command": "ls",
           "cwd": "/w"
         }
+      },
+      "_meta": {
+        "zenbu-labs/guardianReview": {
+          "targetItemId": null,
+          "review": {
+            "status": "approved",
+            "riskLevel": "low",
+            "userAuthorization": null,
+            "rationale": "Safe."
+          }
+        }
       }
     }
   ],
