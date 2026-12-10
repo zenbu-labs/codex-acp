@@ -40,9 +40,10 @@ distinguish support for a specific optional behavior, so clients check the adapt
   `invalidRequest` when the active model has no image input support.
 - `_meta` is optional and may be `null`.
 - An `idleBehavior` value other than `"promptRequired"` is rejected with `invalidParams`.
-- `messageId` is optional: the client's id for the steered message. It is only used in
-  updates to the client, never sent to Codex. A value that is not a non-empty string is
-  ignored.
+- `messageId` is optional and used on ACP v1 only: the client's id for the steered message,
+  used in the update that tells the client the steer landed. It is never sent to Codex. A
+  value that is not a non-empty string is ignored. On ACP v2 the landed message keeps the id
+  Codex stored, so it matches history replay.
 - Steers for one session are serialized in arrival order; steers for different sessions run
   concurrently.
 

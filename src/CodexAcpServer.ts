@@ -2002,7 +2002,7 @@ export class CodexAcpServer {
             if (entry.sessionId === sessionState.sessionId
                 && isInsertedUserMessage(event, sessionState.sessionId, clientUserMessageId)) {
                 if (!entry.hasLanded) {
-                    await this.emitLiveSteerUserMessage(sessionState.sessionId, entry.clientMessageId ?? clientUserMessageId, entry.prompt, entry.clientMessageId !== undefined);
+                    await this.emitLiveSteerUserMessage(sessionState.sessionId, clientUserMessageId, entry.prompt, entry.clientMessageId);
                     entry.inserted();
                 }
                 if (event.method === "item/completed") {
@@ -2025,18 +2025,20 @@ export class CodexAcpServer {
 
     // fixme: placeholder copy
     /**
-     * Shows landed steering input on v2, and on v1 for an injected steer the client gave its
-     * own `messageId`. An elicitation reply stays in its form summary.
+     * Shows landed steering input on v2 under the id Codex stored, so replay matches it, and on
+     * v1 under `v1MessageId`, the id the client gave an injected steer. An elicitation reply
+     * stays in its form summary.
      */
-    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[], clientMessageId = false): Promise<void> {
+    private async emitLiveSteerUserMessage(sessionId: string, messageId: string, prompt: acp.ContentBlock[], v1MessageId?: string): Promise<void> {
         if (isAsyncQuestionReplyPrompt(prompt)) return;
         const session = new ACPSessionConnection(this.connection, sessionId);
-        if (session.protocolVersion !== 2 && !clientMessageId) {
+        const id = session.protocolVersion === 2 ? messageId : v1MessageId;
+        if (id === undefined) {
             return;
         }
         try {
             for (const block of prompt) {
-                await session.update(createUserMessageChunk(block, messageId));
+                await session.update(createUserMessageChunk(block, id));
             }
         } catch (error) {
             logger.error(`Failed to send the steered user message for session ${sessionId}`, error);
