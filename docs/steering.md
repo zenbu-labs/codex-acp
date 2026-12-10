@@ -59,8 +59,9 @@ distinguish support for a specific optional behavior, so clients check the adapt
 <!-- fixme: placeholder copy -->
 ## Knowing when Codex takes the input in
 
-`injected` means Codex accepted the input for the running turn. Codex records it, and the
-model sees it, at the turn's next step, for example after the running tool call finishes.
+`injected` means Codex accepted the input for the running turn. Codex records the input
+right away, while a tool call may still be running, and the model reads it at the turn's
+next step.
 
 On ACP v2 the adapter sends the input as a `user_message_chunk` once Codex records it. On
 ACP v1 it does the same for an `injected` steer when the request set
