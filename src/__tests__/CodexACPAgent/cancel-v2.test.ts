@@ -281,6 +281,7 @@ describe('session/cancel and session/close over ACP v2', () => {
 
         // An unowned turn (e.g. a `/goal` auto-continuation) is already running.
         client.emit(turnStarted("goal-turn"));
+        client.emit(itemStarted({type: "reasoning", id: "goal-thought", summary: [], content: []}, "goal-turn"));
         await settle();
         expect(stateUpdates(client.transcript)).toEqual([{state: "running"}]);
 
@@ -296,6 +297,11 @@ describe('session/cancel and session/close over ACP v2', () => {
         await settle();
 
         await expect(response).rejects.toMatchObject({code: -32800});
+        const thoughts = client.transcript.flatMap(entry =>
+            "sessionUpdate" in entry && entry.sessionUpdate.sessionUpdate === "agent_thought_chunk" ? [entry.sessionUpdate] : []);
+        expect(thoughts).toMatchObject(["started", "completed"].map(phase => ({
+            messageId: "goal-thought", _meta: {"zenbu-labs/reasoning": phase},
+        })));
         const transcript = client.transcript.slice(start);
         expect(transcript.some(entry => "sessionUpdate" in entry && entry.sessionUpdate.sessionUpdate === "user_message_chunk"))
             .toBe(false);

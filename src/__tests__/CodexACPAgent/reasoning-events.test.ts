@@ -27,6 +27,13 @@ describe("CodexEventHandler - reasoning events", () => {
     it("streams reasoning deltas and section breaks without duplicating the completed item", async () => {
         const notifications: ServerNotification[] = [
             {
+                method: "item/started",
+                params: {
+                    threadId: sessionId, turnId: "turn-1", startedAtMs: 0,
+                    item: { type: "reasoning", id: "reasoning-1", summary: [], content: [] },
+                },
+            },
+            {
                 method: "item/reasoning/summaryTextDelta",
                 params: {
                     threadId: sessionId,

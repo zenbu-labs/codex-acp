@@ -7,6 +7,7 @@
 {"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"content":{"text":"Thinking about it","type":"text"},"messageId":"rs-1","sessionUpdate":"agent_thought_chunk"}}}
 {"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"content":{"text":"\n\n","type":"text"},"messageId":"rs-1","sessionUpdate":"agent_thought_chunk"}}}
 {"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"content":{"text":"raw reasoning","type":"text"},"messageId":"rs-1","sessionUpdate":"agent_thought_chunk"}}}
+{"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"_meta":{"zenbu-labs/reasoning":"completed"},"content":{"text":"","type":"text"},"messageId":"rs-1","sessionUpdate":"agent_thought_chunk"}}}
 {"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"_meta":{"jetbrains":{"air":{"phase":"final_answer","version":1}}},"content":{"text":"Hello ","type":"text"},"messageId":"msg-1","sessionUpdate":"agent_message_chunk"}}}
 {"direction":"notify","method":"session/update","params":{"sessionId":"session-1","update":{"_meta":{"jetbrains":{"air":{"phase":"final_answer","version":1}}},"content":{"text":"world","type":"text"},"messageId":"msg-1","sessionUpdate":"agent_message_chunk"}}}
 {"direction":"response","method":"session/prompt","params":{"_meta":{"quota":{"model_usage":[],"token_count":null}},"stopReason":"end_turn","usage":null}}

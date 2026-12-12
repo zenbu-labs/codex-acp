@@ -246,7 +246,7 @@ export class CodexEventHandler {
     private completedPlan: CompletedPlan | null = null;
     private readonly session: ACPSessionConnection;
     private readonly renderer: AcpToolCallRenderer;
-    private readonly itemStreams = new CodexItemStreamState();
+    private readonly itemStreams: CodexItemStreamState;
     private readonly plans: CodexPlanStream;
     private disposed = false;
     private readonly turnDiffs = new Map<string, string>();
@@ -271,6 +271,7 @@ export class CodexEventHandler {
         this.sessionState = sessionState;
         this.supportsTypedSessionFailures = supportsTypedSessionFailures;
         this.sessionFailureIds = sessionFailureIds;
+        this.itemStreams = new CodexItemStreamState(sessionState.reasoning);
         this.session = new ACPSessionConnection(connection, sessionState.sessionId);
         this.renderer = new AcpToolCallRenderer(sessionState.clientCapabilities);
         this.plans = new CodexPlanStream(this.session, sessionState.clientCapabilities);
@@ -474,6 +475,17 @@ export class CodexEventHandler {
             return;
         }
         await this.flushPendingErrors();
+        if (notification.method === "turn/completed" && notification.params.turn.status !== "inProgress") {
+            const {threadId, turn} = notification.params;
+            const {reasoning} = this.streamsFor(threadId);
+            for (const [itemId, owner] of reasoning.turns) {
+                if (owner !== turn.id) continue;
+                reasoning.turns.delete(itemId);
+                reasoning.streamed.delete(itemId);
+                await this.session.update(createAgentTextThoughtChunk("", itemId, {"zenbu-labs/reasoning": "completed"}),
+                    this.subagents.notificationSessionId(notification));
+            }
+        }
         await this.finishCompactionsForNotification(notification);
         const closingChildren = this.subagents.closingChildSessions(notification);
         for (const child of closingChildren) {
@@ -1005,12 +1017,12 @@ export class CodexEventHandler {
     private createReasoningDeltaEvent(
         event: ReasoningSummaryTextDeltaNotification | ReasoningTextDeltaNotification
     ): UpdateSessionEvent {
-        this.streamsFor(event.threadId).seenReasoningDeltaItemIds.add(event.itemId);
+        this.streamsFor(event.threadId).reasoning.streamed.add(event.itemId);
         return this.createAgentThoughtEvent(event.delta, event.itemId);
     }
 
     private createReasoningSectionBreakEvent(event: ReasoningSummaryPartAddedNotification): UpdateSessionEvent {
-        this.streamsFor(event.threadId).seenReasoningDeltaItemIds.add(event.itemId);
+        this.streamsFor(event.threadId).reasoning.streamed.add(event.itemId);
         return this.createAgentThoughtEvent("\n\n", event.itemId);
     }
 
@@ -1053,11 +1065,13 @@ export class CodexEventHandler {
                     : this.renderer.render(CompactionReporter.started(event.item));
             case "subAgentActivity":
                 return this.renderer.render(this.subagents.legacyActivityStarted(event.item));
+            case "reasoning":
+                this.streamsFor(event.threadId).reasoning.turns.set(event.item.id, event.turnId);
+                return createAgentTextThoughtChunk("", event.item.id, {"zenbu-labs/reasoning": "started"});
             case "sleep":
             case "functionCallOutput":
             case "userMessage":
             case "hookPrompt":
-            case "reasoning":
             case "enteredReviewMode":
             case "exitedReviewMode":
             case "plan":
@@ -1090,11 +1104,11 @@ export class CodexEventHandler {
                 return this.renderer.render(this.streamsFor(event.threadId).activeImageGenerationItems.delete(event.item.id)
                     ? ImageGenerationReporter.completed(event.item)
                     : ImageGenerationReporter.whole(event.item));
-            case "reasoning":
-                if (this.streamsFor(event.threadId).seenReasoningDeltaItemIds.delete(event.item.id)) {
-                    return null;
-                }
-                return this.createCompletedReasoningEvent(event.item);
+            case "reasoning": {
+                const streams = this.streamsFor(event.threadId);
+                streams.reasoning.turns.delete(event.item.id);
+                return this.createCompletedReasoningEvent(event.item, streams.reasoning.streamed.delete(event.item.id));
+            }
             case "webSearch":
                 return this.renderer.render(WebSearchReporter.completed(event.item));
             case "collabAgentToolCall":
@@ -1133,13 +1147,10 @@ export class CodexEventHandler {
         this.streamsFor(threadId).agentMessagePhases.set(item.id, item.phase);
     }
 
-    private createCompletedReasoningEvent(item: ThreadItem & { type: "reasoning" }): UpdateSessionEvent | null {
+    private createCompletedReasoningEvent(item: ThreadItem & { type: "reasoning" }, streamed: boolean): UpdateSessionEvent {
         const parts = item.summary.length > 0 ? item.summary : item.content;
-        const text = parts.filter(part => part.length > 0).join("\n\n");
-        if (text.length === 0) {
-            return null;
-        }
-        return this.createAgentThoughtEvent(text, item.id);
+        const text = streamed ? "" : parts.filter(part => part.length > 0).join("\n\n");
+        return createAgentTextThoughtChunk(text, item.id, {"zenbu-labs/reasoning": "completed"});
     }
 
     private async createCompletedPlanEvent(item: ThreadItem & { type: "plan" }): Promise<UpdateSessionEvent | null> {

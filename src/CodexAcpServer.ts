@@ -275,6 +275,7 @@ import {SessionIndexService} from "./SessionIndexService";
 import type {SessionIndexTitleState} from "./SessionIndexTitles";
 import {ASYNC_TASK_STOP_METHOD} from "./async-tasks/AsyncTaskExtension";
 import {CodexBackgroundTasks} from "./async-tasks/CodexBackgroundTasks";
+import {ReasoningStreams} from "./CodexItemStreamState";
 import {clientSupportsCompaction, CodexSessionCompactions, createCompactionUpdate} from "./CodexSessionCompactions";
 import {CodexSessionToolCalls} from "./CodexSessionToolCalls";
 import {
@@ -374,6 +375,7 @@ export interface SessionState extends SessionIndexTitleState, SessionOptionState
     subagents: SubagentEventRouter;
     subagentTransition?: Promise<void>;
     asyncTasks: CodexBackgroundTasks;
+    reasoning: ReasoningStreams;
     compactions: CodexSessionCompactions;
     toolCallReports: ToolCallReports;
     /**
@@ -1570,6 +1572,7 @@ export class CodexAcpServer {
             sessionTitleSource: sessionMetadata.sessionTitle ? "explicit" : operation === "resume" ? "unknown" : "unset",
             subagents: this.createSubagentRouter(sessionId, false, sessionMetadata.rolloutPath),
             asyncTasks: this.createAsyncTasks(sessionId),
+            reasoning: new ReasoningStreams(),
             compactions: new CodexSessionCompactions(),
             toolCallReports: this.clientDelivery.reports,
             openToolCalls: new CodexSessionToolCalls(),
@@ -4394,6 +4397,7 @@ export class CodexAcpServer {
             sessionTitleSource: savedTitle === null ? "unset" : "explicit",
             subagents: this.createSubagentRouter(sessionId, true, sessionMetadata.rolloutPath),
             asyncTasks: this.createAsyncTasks(sessionId),
+            reasoning: new ReasoningStreams(),
             compactions: new CodexSessionCompactions(),
             toolCallReports: this.clientDelivery.reports,
             openToolCalls: new CodexSessionToolCalls(),
