@@ -246,7 +246,7 @@ export class CodexEventHandler {
     private completedPlan: CompletedPlan | null = null;
     private readonly session: ACPSessionConnection;
     private readonly renderer: AcpToolCallRenderer;
-    private readonly itemStreams = new CodexItemStreamState();
+    private readonly itemStreams: CodexItemStreamState;
     private readonly plans: CodexPlanStream;
     private disposed = false;
     private readonly turnDiffs = new Map<string, string>();
@@ -271,6 +271,7 @@ export class CodexEventHandler {
         this.sessionState = sessionState;
         this.supportsTypedSessionFailures = supportsTypedSessionFailures;
         this.sessionFailureIds = sessionFailureIds;
+        this.itemStreams = new CodexItemStreamState(sessionState.reasoning);
         this.session = new ACPSessionConnection(connection, sessionState.sessionId);
         this.renderer = new AcpToolCallRenderer(sessionState.clientCapabilities);
         this.plans = new CodexPlanStream(this.session, sessionState.clientCapabilities);
@@ -476,11 +477,11 @@ export class CodexEventHandler {
         await this.flushPendingErrors();
         if (notification.method === "turn/completed" && notification.params.turn.status !== "inProgress") {
             const {threadId, turn} = notification.params;
-            const reasoning = this.streamsFor(threadId).reasoningTurns;
-            for (const [itemId, owner] of reasoning) {
+            const {reasoning} = this.streamsFor(threadId);
+            for (const [itemId, owner] of reasoning.turns) {
                 if (owner !== turn.id) continue;
-                reasoning.delete(itemId);
-                this.streamsFor(threadId).seenReasoningDeltaItemIds.delete(itemId);
+                reasoning.turns.delete(itemId);
+                reasoning.streamed.delete(itemId);
                 await this.session.update(createAgentTextThoughtChunk("", itemId, {"zenbu-labs/reasoning": "completed"}),
                     this.subagents.notificationSessionId(notification));
             }
@@ -1016,12 +1017,12 @@ export class CodexEventHandler {
     private createReasoningDeltaEvent(
         event: ReasoningSummaryTextDeltaNotification | ReasoningTextDeltaNotification
     ): UpdateSessionEvent {
-        this.streamsFor(event.threadId).seenReasoningDeltaItemIds.add(event.itemId);
+        this.streamsFor(event.threadId).reasoning.streamed.add(event.itemId);
         return this.createAgentThoughtEvent(event.delta, event.itemId);
     }
 
     private createReasoningSectionBreakEvent(event: ReasoningSummaryPartAddedNotification): UpdateSessionEvent {
-        this.streamsFor(event.threadId).seenReasoningDeltaItemIds.add(event.itemId);
+        this.streamsFor(event.threadId).reasoning.streamed.add(event.itemId);
         return this.createAgentThoughtEvent("\n\n", event.itemId);
     }
 
@@ -1065,7 +1066,7 @@ export class CodexEventHandler {
             case "subAgentActivity":
                 return this.renderer.render(this.subagents.legacyActivityStarted(event.item));
             case "reasoning":
-                this.streamsFor(event.threadId).reasoningTurns.set(event.item.id, event.turnId);
+                this.streamsFor(event.threadId).reasoning.turns.set(event.item.id, event.turnId);
                 return createAgentTextThoughtChunk("", event.item.id, {"zenbu-labs/reasoning": "started"});
             case "sleep":
             case "functionCallOutput":
@@ -1105,8 +1106,8 @@ export class CodexEventHandler {
                     : ImageGenerationReporter.whole(event.item));
             case "reasoning": {
                 const streams = this.streamsFor(event.threadId);
-                streams.reasoningTurns.delete(event.item.id);
-                return this.createCompletedReasoningEvent(event.item, streams.seenReasoningDeltaItemIds.delete(event.item.id));
+                streams.reasoning.turns.delete(event.item.id);
+                return this.createCompletedReasoningEvent(event.item, streams.reasoning.streamed.delete(event.item.id));
             }
             case "webSearch":
                 return this.renderer.render(WebSearchReporter.completed(event.item));

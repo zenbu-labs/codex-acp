@@ -19,6 +19,7 @@ import {CodexSubagentEventRouter} from "../subagents/CodexSubagentEventRouter";
 import {CodexEventHandler, SessionFailureIds} from "../CodexEventHandler";
 import type {AccountUpdatedNotification} from "../app-server/v2";
 import {CodexBackgroundTasks} from "../async-tasks/CodexBackgroundTasks";
+import {ReasoningStreams} from "../CodexItemStreamState";
 import {CodexSessionCompactions} from "../CodexSessionCompactions";
 import {CodexSessionToolCalls} from "../CodexSessionToolCalls";
 import {AUTH_STATUS_UPDATE_METHOD} from "../AuthStatusMeta";
@@ -462,6 +463,7 @@ export function createTestSessionState(overrides?: Partial<SessionState>): Sessi
         goalRevision: 0,
         sessionTitle: null,
         sessionTitleSource: "unknown",
+        reasoning: new ReasoningStreams(),
         compactions: new CodexSessionCompactions(),
         toolCallReports: new ToolCallReports(),
         openToolCalls: new CodexSessionToolCalls(),
