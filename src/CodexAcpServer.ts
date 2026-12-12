@@ -6086,14 +6086,13 @@ export class CodexAcpServer {
             }
 
             const modelId = ModelId.fromString(sessionState.currentModelId);
-            const modelLacksReasoning = sessionState.supportedReasoningEfforts.length > 0
+            const disableSummary = sessionState.supportedReasoningEfforts.length > 0
                 && sessionState.supportedReasoningEfforts.every(e => e.reasoningEffort === "none");
 
-            const disableSummary = sessionState.account?.type === "apiKey" || modelLacksReasoning;
             if (disableSummary) {
                 logger.log("Disable reasoning.summary", {
                     sessionId: params.sessionId,
-                    reason: sessionState.account?.type === "apiKey" ? "API key" : "model lacks reasoning"
+                    reason: "model lacks reasoning"
                 });
             }
 

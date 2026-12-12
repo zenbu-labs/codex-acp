@@ -4407,18 +4407,11 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         };
     }
 
-    it ('should disable reasoning.summary if key authorization is used', async () => {
-        const { mockFixture, turnStartSpy } = setupPromptFixture({ account: { type: "apiKey" } });
-
-        await mockFixture.getCodexAcpAgent().prompt({ sessionId: "id", prompt: [{ type: "text", text: "test" }] });
-
-        expect(turnStartSpy).toHaveBeenCalledWith(expect.objectContaining({ summary: "none" }));
-    });
-
-    it ('should enable reasoning.summary by default', async () => {
-        const { mockFixture, turnStartSpy } = setupPromptFixture({
-            account: { type: "chatgpt", email: "test@example.com", planType: "pro", workspaceName: null },
-        });
+    it.each([
+        { type: "apiKey" },
+        { type: "chatgpt", email: "test@example.com", planType: "pro", workspaceName: null },
+    ] as const)("should enable reasoning.summary by default for $type", async (account) => {
+        const { mockFixture, turnStartSpy } = setupPromptFixture({ account });
 
         await mockFixture.getCodexAcpAgent().prompt({ sessionId: "id", prompt: [{ type: "text", text: "test" }] });
 
