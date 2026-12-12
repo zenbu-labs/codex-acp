@@ -1053,11 +1053,12 @@ export class CodexEventHandler {
                     : this.renderer.render(CompactionReporter.started(event.item));
             case "subAgentActivity":
                 return this.renderer.render(this.subagents.legacyActivityStarted(event.item));
+            case "reasoning":
+                return createAgentTextThoughtChunk("", event.item.id, {"zenbu-labs/reasoning": "started"});
             case "sleep":
             case "functionCallOutput":
             case "userMessage":
             case "hookPrompt":
-            case "reasoning":
             case "enteredReviewMode":
             case "exitedReviewMode":
             case "plan":
@@ -1091,10 +1092,8 @@ export class CodexEventHandler {
                     ? ImageGenerationReporter.completed(event.item)
                     : ImageGenerationReporter.whole(event.item));
             case "reasoning":
-                if (this.streamsFor(event.threadId).seenReasoningDeltaItemIds.delete(event.item.id)) {
-                    return null;
-                }
-                return this.createCompletedReasoningEvent(event.item);
+                return this.createCompletedReasoningEvent(event.item,
+                    this.streamsFor(event.threadId).seenReasoningDeltaItemIds.delete(event.item.id));
             case "webSearch":
                 return this.renderer.render(WebSearchReporter.completed(event.item));
             case "collabAgentToolCall":
@@ -1133,13 +1132,10 @@ export class CodexEventHandler {
         this.streamsFor(threadId).agentMessagePhases.set(item.id, item.phase);
     }
 
-    private createCompletedReasoningEvent(item: ThreadItem & { type: "reasoning" }): UpdateSessionEvent | null {
+    private createCompletedReasoningEvent(item: ThreadItem & { type: "reasoning" }, streamed: boolean): UpdateSessionEvent {
         const parts = item.summary.length > 0 ? item.summary : item.content;
-        const text = parts.filter(part => part.length > 0).join("\n\n");
-        if (text.length === 0) {
-            return null;
-        }
-        return this.createAgentThoughtEvent(text, item.id);
+        const text = streamed ? "" : parts.filter(part => part.length > 0).join("\n\n");
+        return createAgentTextThoughtChunk(text, item.id, {"zenbu-labs/reasoning": "completed"});
     }
 
     private async createCompletedPlanEvent(item: ThreadItem & { type: "plan" }): Promise<UpdateSessionEvent | null> {

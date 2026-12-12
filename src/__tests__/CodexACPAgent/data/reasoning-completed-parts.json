@@ -9,6 +9,9 @@
         "content": {
           "type": "text",
           "text": "First summary\n\nSecond summary"
+        },
+        "_meta": {
+          "zenbu-labs/reasoning": "completed"
         }
       }
     }

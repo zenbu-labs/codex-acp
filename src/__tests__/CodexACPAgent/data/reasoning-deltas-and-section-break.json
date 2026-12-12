@@ -8,6 +8,25 @@
         "messageId": "reasoning-1",
         "content": {
           "type": "text",
+          "text": ""
+        },
+        "_meta": {
+          "zenbu-labs/reasoning": "started"
+        }
+      }
+    }
+  ]
+}
+{
+  "method": "sessionUpdate",
+  "args": [
+    {
+      "sessionId": "test-session-id",
+      "update": {
+        "sessionUpdate": "agent_thought_chunk",
+        "messageId": "reasoning-1",
+        "content": {
+          "type": "text",
           "text": "First thought"
         }
       }
@@ -41,6 +60,25 @@
         "content": {
           "type": "text",
           "text": "Raw reasoning detail"
+        }
+      }
+    }
+  ]
+}
+{
+  "method": "sessionUpdate",
+  "args": [
+    {
+      "sessionId": "test-session-id",
+      "update": {
+        "sessionUpdate": "agent_thought_chunk",
+        "messageId": "reasoning-1",
+        "content": {
+          "type": "text",
+          "text": ""
+        },
+        "_meta": {
+          "zenbu-labs/reasoning": "completed"
         }
       }
     }

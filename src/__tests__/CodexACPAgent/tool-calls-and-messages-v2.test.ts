@@ -70,6 +70,22 @@ describe('tool calls and messages over ACP v2', () => {
         expectConformingV2SessionUpdates();
     });
 
+    it("signals reasoning without a summary or synthetic text", async () => {
+        const client = await connectSession();
+        closeClient = () => client.connection.close();
+        await startTurn(client);
+        const item: ThreadItem = {type: "reasoning", id: "reason", summary: [], content: []};
+        client.emit(itemStarted(item));
+        client.emit(itemCompleted(item));
+        await finishTurn(client);
+
+        expect(updatesTagged(client, "agent_thought_chunk")).toMatchObject(
+            ["started", "completed"].map(phase => ({
+                messageId: item.id, content: {type: "text", text: ""}, _meta: {"zenbu-labs/reasoning": phase},
+            })),
+        );
+    });
+
     it('gives every agent and thought chunk a messageId shared by the chunks of one message', async () => {
         const client = await connectSession();
         closeClient = () => client.connection.close();
