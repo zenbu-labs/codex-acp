@@ -4,6 +4,7 @@ import type {ServerNotification} from '../../app-server';
 import type {ThreadItem} from '../../app-server/v2';
 import {
     connectSession,
+    createTurn,
     dump,
     itemCompleted,
     itemStarted,
@@ -70,14 +71,16 @@ describe('tool calls and messages over ACP v2', () => {
         expectConformingV2SessionUpdates();
     });
 
-    it("signals reasoning without a summary or synthetic text", async () => {
+    it.each(["completed", "interrupted"] as const)("signals reasoning without a summary when %s", async status => {
         const client = await connectSession();
         closeClient = () => client.connection.close();
         await startTurn(client);
         const item: ThreadItem = {type: "reasoning", id: "reason", summary: [], content: []};
         client.emit(itemStarted(item));
-        client.emit(itemCompleted(item));
-        await finishTurn(client);
+        if (status === "completed") client.emit(itemCompleted(item));
+        client.emit({method: "turn/completed", params: {threadId: sessionId, turn: createTurn(status)}});
+        await client.promptRunFinished();
+        await settle();
 
         expect(updatesTagged(client, "agent_thought_chunk")).toMatchObject(
             ["started", "completed"].map(phase => ({

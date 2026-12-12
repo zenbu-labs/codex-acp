@@ -474,6 +474,17 @@ export class CodexEventHandler {
             return;
         }
         await this.flushPendingErrors();
+        if (notification.method === "turn/completed" && notification.params.turn.status !== "inProgress") {
+            const {threadId, turn} = notification.params;
+            const reasoning = this.streamsFor(threadId).reasoningTurns;
+            for (const [itemId, owner] of reasoning) {
+                if (owner !== turn.id) continue;
+                reasoning.delete(itemId);
+                this.streamsFor(threadId).seenReasoningDeltaItemIds.delete(itemId);
+                await this.session.update(createAgentTextThoughtChunk("", itemId, {"zenbu-labs/reasoning": "completed"}),
+                    this.subagents.notificationSessionId(notification));
+            }
+        }
         await this.finishCompactionsForNotification(notification);
         const closingChildren = this.subagents.closingChildSessions(notification);
         for (const child of closingChildren) {
@@ -1054,6 +1065,7 @@ export class CodexEventHandler {
             case "subAgentActivity":
                 return this.renderer.render(this.subagents.legacyActivityStarted(event.item));
             case "reasoning":
+                this.streamsFor(event.threadId).reasoningTurns.set(event.item.id, event.turnId);
                 return createAgentTextThoughtChunk("", event.item.id, {"zenbu-labs/reasoning": "started"});
             case "sleep":
             case "functionCallOutput":
@@ -1091,9 +1103,11 @@ export class CodexEventHandler {
                 return this.renderer.render(this.streamsFor(event.threadId).activeImageGenerationItems.delete(event.item.id)
                     ? ImageGenerationReporter.completed(event.item)
                     : ImageGenerationReporter.whole(event.item));
-            case "reasoning":
-                return this.createCompletedReasoningEvent(event.item,
-                    this.streamsFor(event.threadId).seenReasoningDeltaItemIds.delete(event.item.id));
+            case "reasoning": {
+                const streams = this.streamsFor(event.threadId);
+                streams.reasoningTurns.delete(event.item.id);
+                return this.createCompletedReasoningEvent(event.item, streams.seenReasoningDeltaItemIds.delete(event.item.id));
+            }
             case "webSearch":
                 return this.renderer.render(WebSearchReporter.completed(event.item));
             case "collabAgentToolCall":

@@ -11,6 +11,7 @@ export class CodexItemStreamState {
     readonly activeImageGenerationItems = new Set<string>();
     readonly emittedImageViewItems = new Set<string>();
     readonly seenReasoningDeltaItemIds = new Set<string>();
+    readonly reasoningTurns = new Map<string, string>();
     readonly agentMessagePhases = new Map<string, string | null>();
     readonly agentMessageCitations = new Map<string, FileCitationStream>();
 }
