@@ -85,7 +85,7 @@ describe("CodexEventHandler - thread goal events", () => {
         );
     });
 
-    it("should suppress duplicate thread goal updates", async () => {
+    it("should suppress an identical thread goal update", async () => {
         const goalUpdatedNotification: ServerNotification = {
             method: "thread/goal/updated",
             params: {
@@ -103,22 +103,10 @@ describe("CodexEventHandler - thread goal events", () => {
                 },
             },
         };
-        const duplicateGoalUpdatedNotification: ServerNotification = {
-            method: "thread/goal/updated",
-            params: {
-                ...goalUpdatedNotification.params,
-                goal: {
-                    ...goalUpdatedNotification.params.goal,
-                    tokensUsed: 84,
-                    timeUsedSeconds: 24,
-                    updatedAt: 1710000024,
-                },
-            },
-        };
 
         await setupPromptAndSendNotifications(mockFixture, sessionId, createSessionState(), [
             goalUpdatedNotification,
-            duplicateGoalUpdatedNotification,
+            goalUpdatedNotification,
         ]);
 
         const events = mockFixture.getAcpConnectionEvents([]);
@@ -138,6 +126,40 @@ describe("CodexEventHandler - thread goal events", () => {
                 },
             }}},
         });
+    });
+
+    it("should publish each usage update of an active goal", async () => {
+        const goal = {
+            threadId: sessionId,
+            objective: "Ship the goal update",
+            status: "active" as const,
+            tokenBudget: null,
+            tokensUsed: 0,
+            timeUsedSeconds: 0,
+            createdAt: 1710000000,
+            updatedAt: 1710000000,
+        };
+        const usage = (tokensUsed: number, timeUsedSeconds: number): ServerNotification => ({
+            method: "thread/goal/updated",
+            params: {
+                threadId: sessionId,
+                turnId: "turn-1",
+                goal: {...goal, tokensUsed, timeUsedSeconds, updatedAt: goal.createdAt + timeUsedSeconds},
+            },
+        });
+
+        await setupPromptAndSendNotifications(mockFixture, sessionId, createSessionState(), [
+            usage(0, 0),
+            usage(1200, 7),
+            usage(2400, 31),
+        ]);
+
+        const snapshots = mockFixture.getAcpConnectionEvents([]).map(event => event.args[0].update._meta?.jetbrains?.air?.goal);
+        expect(snapshots.map(snapshot => [snapshot?.tokensUsed, snapshot?.timeUsedSeconds, snapshot?.updatedAt])).toEqual([
+            [0, 0, 1710000000000],
+            [1200, 7, 1710000007000],
+            [2400, 31, 1710000031000],
+        ]);
     });
 
     it("should publish a replacement goal with the same contents and a different creation time", async () => {
