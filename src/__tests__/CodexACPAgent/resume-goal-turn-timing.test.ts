@@ -12,6 +12,7 @@ import {
     type PromptSession,
 } from './v2-prompt-harness';
 import {expectConformingV2SessionUpdates} from './v2-session-update-guard';
+import {TURN_STATE_METHOD} from '../../TurnStateExtension';
 
 /**
  * A second thread id, distinct from `sessionId` ("thread-1") that `connectSession` already opens
@@ -31,6 +32,12 @@ function turnCompletedFor(threadId: string, id: string): ServerNotification {
 
 function agentMessageDeltaFor(threadId: string, turnId: string, delta: string): ServerNotification {
     return {method: "item/agentMessage/delta", params: {threadId, turnId, itemId: "goal-item-1", delta}};
+}
+
+function turnStatesAfter(client: PromptSession, from: number) {
+    return client.wireMessages.slice(from).flatMap(message => "method" in message && message.method === TURN_STATE_METHOD
+        ? [(message.params as {state: string}).state]
+        : "result" in message ? ["response"] : []);
 }
 
 function agentMessageChunks(transcript: PromptSession['transcript']) {
@@ -122,10 +129,28 @@ describe('baseline tracker installed before thread/resume, so an auto-started go
         ]);
     });
 
+    it('v1 session/resume: reports a thread that was already active once the resume has answered', async () => {
+        const client = await connectSession(1);
+        closeClient = () => client.connection.close();
+        client.setCodexResponse("thread/resume", async () => ({
+            ...(codexResponse("thread/resume") as Record<string, unknown>),
+            thread: {...createThread(), id: secondSessionId, status: {type: "active", activeFlags: []}},
+        }));
+        const from = client.wireMessages.length;
+
+        await client.request("session/resume", {sessionId: secondSessionId, cwd, mcpServers: []});
+        await settle();
+        expect(turnStatesAfter(client, from)).toEqual(["response", "running"]);
+        client.emit(turnCompletedFor(secondSessionId, secondTurnId));
+        await settle();
+        expect(turnStatesAfter(client, from)).toEqual(["response", "running", "idle"]);
+    });
+
     it('v1 session/resume: renders the goal turn started during setup', async () => {
         const client = await connectSession(1);
         closeClient = () => client.connection.close();
         fireGoalTurnDuring(client, "model/list");
+        const from = client.wireMessages.length;
 
         await client.request("session/resume", {sessionId: secondSessionId, cwd, mcpServers: []});
         await settle();
@@ -135,6 +160,7 @@ describe('baseline tracker installed before thread/resume, so an auto-started go
         expect(agentMessageChunks(client.transcript)).toEqual([
             expect.objectContaining({sessionUpdate: "agent_message_chunk"}),
         ]);
+        expect(turnStatesAfter(client, from)).toEqual(["response", "running", "idle"]);
     });
 
     it('v1 session/load: renders the goal turn started during setup', async () => {
@@ -142,6 +168,7 @@ describe('baseline tracker installed before thread/resume, so an auto-started go
         closeClient = () => client.connection.close();
         client.setCodexResponse("thread/read", async () => ({thread: createThread()}));
         fireGoalTurnDuring(client, "model/list");
+        const from = client.wireMessages.length;
 
         await client.request("session/load", {sessionId: secondSessionId, cwd, mcpServers: []});
         await settle();
@@ -151,6 +178,7 @@ describe('baseline tracker installed before thread/resume, so an auto-started go
         expect(agentMessageChunks(client.transcript)).toEqual([
             expect.objectContaining({sessionUpdate: "agent_message_chunk"}),
         ]);
+        expect(turnStatesAfter(client, from)).toEqual(["response", "running", "idle"]);
     });
 
     it('v1 session/load: a live goal turn started during setup renders after replayed history, not interleaved', async () => {
