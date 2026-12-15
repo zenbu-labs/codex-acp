@@ -44,7 +44,10 @@ export function sameThreadGoalSnapshot(
     return left.objective === right.objective
         && left.status === right.status
         && left.tokenBudget === right.tokenBudget
-        && left.createdAt === right.createdAt;
+        && left.tokensUsed === right.tokensUsed
+        && left.timeUsedSeconds === right.timeUsedSeconds
+        && left.createdAt === right.createdAt
+        && left.updatedAt === right.updatedAt;
 }
 
 /** Only AIR gets the goal. The update carries nothing else, so another client gets no update. */
