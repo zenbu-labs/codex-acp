@@ -1180,14 +1180,19 @@ export class CodexAcpServer {
                     }
                 } else if (methodRequest.params.action === "resume") {
                     let updatedGoal: ThreadGoal | null = null;
+                    let updatedGoalRevision = 0;
                     await this.runWithProcessCheck(() => this.codexAcpClient.resumeGoal(
                         sessionState.sessionId,
                         undefined,
                         (goal) => {
                             updatedGoal = goal;
+                            updatedGoalRevision = sessionState.goalRevision;
                         },
                     ));
-                    if (updatedGoal !== null && this.sessionPublishIsCurrent(sessionState, sessionGeneration)) {
+                    // The request resolves after the resumed turn, so a goal update from that turn is newer than this response.
+                    if (updatedGoal !== null
+                        && sessionState.goalRevision === updatedGoalRevision
+                        && this.sessionPublishIsCurrent(sessionState, sessionGeneration)) {
                         await this.publishGoalSnapshot(sessionState, toThreadGoalSnapshot(updatedGoal), false);
                     }
                 } else if (methodRequest.params.action === "clear") {

@@ -93,6 +93,38 @@ describe('_session/goal on ACP v2', () => {
         }
     });
 
+    it('keeps the usage a resumed goal turn reports after the resume request resolves', async () => {
+        const air = {_meta: {jetbrains: {air: {version: 1, capabilities: []}}}};
+        const resumed = createThreadGoal({tokensUsed: 500, timeUsedSeconds: 10, updatedAt: 10});
+        const progressed = {...resumed, tokensUsed: 900, timeUsedSeconds: 30, updatedAt: 30};
+        for (const protocolVersion of [1, 2] as const) {
+            const client = await connectSession(protocolVersion, {clientCapabilities: air, v1ClientCapabilities: air});
+            closeClient = () => client.connection.close();
+            client.setCodexResponse("thread/goal/set", async () => ({goal: resumed}));
+            const start = client.transcript.length;
+
+            const resumeRequest = client.request(GOAL_CONTROL_METHOD, {sessionId, action: "resume"});
+            await settle();
+            client.emit({method: "thread/goal/updated", params: {threadId: sessionId, turnId: null, goal: resumed}});
+            await settle();
+            client.emit(turnStarted());
+            await settle();
+            client.emit({method: "thread/goal/updated", params: {threadId: sessionId, turnId: "turn-1", goal: progressed}});
+            await settle();
+            client.emit(turnCompleted());
+            await expect(resumeRequest).resolves.toEqual({});
+            await settle();
+
+            const usage = client.transcript.slice(start).flatMap(entry => "sessionUpdate" in entry ? [entry.sessionUpdate] : [])
+                .map(update => (update._meta as {jetbrains?: {air?: {goal?: {tokensUsed: number}}}} | undefined)?.jetbrains?.air?.goal)
+                .filter(goal => goal !== undefined)
+                .map(goal => goal.tokensUsed);
+            expect(usage).toEqual([500, 900]);
+            client.connection.close();
+            closeClient = null;
+        }
+    });
+
     it('clears a goal and returns {}, matching v1', async () => {
         for (const protocolVersion of [1, 2] as const) {
             const client = await connectSession(protocolVersion);
