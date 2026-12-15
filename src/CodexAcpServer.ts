@@ -63,6 +63,7 @@ import {
     type UpdateSessionEvent,
 } from "./ACPSessionConnection";
 import type * as acpV2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import {TURN_STATE_METHOD, type TurnStateNotification} from "./TurnStateExtension";
 import type {McpHttpRequestAttribution} from "@agentclientprotocol/sdk/experimental/mcp-http";
 import {toV1ClientCapabilitiesView} from "./AcpV2ClientCapabilities";
 import {toV1InitialConfigOptions, toV1SetSessionConfigOptionRequest, toV2ConfigOptions} from "./AcpV2ConfigOptions";
@@ -615,6 +616,7 @@ export class CodexAcpServer {
     private readonly pendingSteerLandings: Map<string, SteerLanding>;
     /** Sessions with a v2 prompt that has not finished yet, including before its turn starts. */
     private readonly v2PromptsInFlight = new Set<string>();
+    private readonly v1UnownedTurns = new Set<string>();
     private readonly v2PromptKeys = new Map<string, AcpV2PromptKeys>();
     /** A cancelled Codex-initiated turn has no prompt reservation to keep later prompts behind its idle. */
     private readonly stoppingRuntimeTurns = new Map<string, {turnId: string; release(): void}>();
@@ -1973,12 +1975,34 @@ export class CodexAcpServer {
         if (state.state === "idle") this.finishSteerLandings(sessionId, state.stopReason === "cancelled");
         const session = new ACPSessionConnection(this.connection, sessionId);
         if (session.protocolVersion !== 2) {
+            await this.reportUnownedTurnStateV1(sessionId, state);
             return;
         }
         try {
             await session.updateState(state);
         } catch (error) {
             logger.error(`Failed to send the '${state.state}' state for session ${sessionId}`, error);
+        }
+    }
+
+    private promptOwnsRunningTurn(sessionId: string): boolean {
+        const prompt = this.activePrompts.get(sessionId);
+        if (prompt === undefined) return false;
+        return prompt.currentTurn === null || this.sessions.get(sessionId)?.currentTurnId != null;
+    }
+
+    private async reportUnownedTurnStateV1(sessionId: string, state: acpV2.StateUpdate): Promise<void> {
+        if (state.state === "running") {
+            if (this.promptOwnsRunningTurn(sessionId) || this.v1UnownedTurns.has(sessionId)) return;
+            this.v1UnownedTurns.add(sessionId);
+        } else if (state.state === "requires_action" || !this.v1UnownedTurns.delete(sessionId)) {
+            return;
+        }
+        const notification: TurnStateNotification = {sessionId, ...state};
+        try {
+            await this.connection.notify(TURN_STATE_METHOD, notification);
+        } catch (error) {
+            logger.error(`Failed to send the '${state.state}' turn state for session ${sessionId}`, error);
         }
     }
 
