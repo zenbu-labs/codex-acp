@@ -617,6 +617,7 @@ export class CodexAcpServer {
     /** Sessions with a v2 prompt that has not finished yet, including before its turn starts. */
     private readonly v2PromptsInFlight = new Set<string>();
     private readonly v1UnownedTurns = new Set<string>();
+    private readonly v1PendingSetups = new Set<string>();
     private readonly v2PromptKeys = new Map<string, AcpV2PromptKeys>();
     /** A cancelled Codex-initiated turn has no prompt reservation to keep later prompts behind its idle. */
     private readonly stoppingRuntimeTurns = new Map<string, {turnId: string; release(): void}>();
@@ -880,6 +881,7 @@ export class CodexAcpServer {
                 logger.error(`Failed to send initial foreground state for session ${sessionId}`, error);
             });
             release();
+            this.announceUnownedTurnV1(sessionId);
         };
     }
 
@@ -888,6 +890,7 @@ export class CodexAcpServer {
         const release = this.clientDelivery.captureSessionSetupRelease(sessionId);
         return async () => {
             release();
+            this.announceUnownedTurnV1(sessionId);
             if (!session || this.sessions.get(sessionId) !== session || this.sessionIsClosing(sessionId)) return;
             const router = session.subagents;
             if (!(router instanceof StandardSubagentEventRouter)) return;
@@ -1793,6 +1796,11 @@ export class CodexAcpServer {
         }
         this.sessions.set(sessionState.sessionId, sessionState);
         this.clientDelivery.openSession(sessionState.sessionId);
+        if (this.protocolVersion === 1) {
+            this.v1PendingSetups.add(sessionState.sessionId);
+            if (threadStatus?.type === "active") this.v1UnownedTurns.add(sessionState.sessionId);
+            else this.v1UnownedTurns.delete(sessionState.sessionId);
+        }
         const v2 = AcpV2Connection.of(this.connection);
         if (v2) {
             v2.restoreForegroundState(sessionState.sessionId, threadStatus?.type === "notLoaded" ? "unknown" : threadStatus?.type === "active");
@@ -1998,6 +2006,16 @@ export class CodexAcpServer {
         } else if (state.state === "requires_action" || !this.v1UnownedTurns.delete(sessionId)) {
             return;
         }
+        if (this.v1PendingSetups.has(sessionId)) return;
+        await this.sendTurnStateV1(sessionId, state);
+    }
+
+    private announceUnownedTurnV1(sessionId: string): void {
+        if (!this.v1PendingSetups.delete(sessionId) || !this.v1UnownedTurns.has(sessionId)) return;
+        void this.sendTurnStateV1(sessionId, {state: "running"});
+    }
+
+    private async sendTurnStateV1(sessionId: string, state: acpV2.StateUpdate): Promise<void> {
         const notification: TurnStateNotification = {sessionId, ...state};
         try {
             await this.connection.notify(TURN_STATE_METHOD, notification);
@@ -2675,6 +2693,8 @@ export class CodexAcpServer {
                 this.codexAcpClient.appServerClient.mcpStartup.forgetThread(params.sessionId);
                 this.pendingTurnStarts.delete(params.sessionId);
                 this.activePrompts.delete(params.sessionId);
+                this.v1UnownedTurns.delete(params.sessionId);
+                this.v1PendingSetups.delete(params.sessionId);
                 this.turnStartQueueTail.delete(params.sessionId);
                 this.releaseRuntimeTurn(params.sessionId);
                 this.queuedV2PromptCancellers.delete(params.sessionId);
