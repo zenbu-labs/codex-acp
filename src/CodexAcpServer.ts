@@ -274,7 +274,13 @@ import {
 import type {SessionOptionMetadata} from "./SessionMetadata";
 import {SessionIndexService} from "./SessionIndexService";
 import type {SessionIndexTitleState} from "./SessionIndexTitles";
-import {ASYNC_TASK_STOP_METHOD} from "./async-tasks/AsyncTaskExtension";
+import {
+    ASYNC_TASK_BACKGROUND_CAPABILITY,
+    ASYNC_TASK_BACKGROUND_METHOD,
+    ASYNC_TASK_STOP_METHOD,
+    BACKGROUNDED_COMMAND_MESSAGE_ID_PREFIX,
+    backgroundedCommandNote,
+} from "./async-tasks/AsyncTaskExtension";
 import {CodexBackgroundTasks} from "./async-tasks/CodexBackgroundTasks";
 import {ReasoningStreams} from "./CodexItemStreamState";
 import {clientSupportsCompaction, CodexSessionCompactions, createCompactionUpdate} from "./CodexSessionCompactions";
@@ -1086,6 +1092,7 @@ export class CodexAcpServer {
             steering: {
                 supported: true,
             },
+            ...(this.tracksBackgroundCommands(protocolVersion) ? {asyncTasks: ASYNC_TASK_BACKGROUND_CAPABILITY} : {}),
             [SESSION_READ_META_KEY]: sessionReadCapability(),
             ...(this.capabilities.airClient ? {
                 [JETBRAINS_META_KEY]: {
@@ -1158,6 +1165,10 @@ export class CodexAcpServer {
                     ),
                 };
             }
+            case ASYNC_TASK_BACKGROUND_METHOD:
+                return {
+                    backgrounded: await this.backgroundCommand(methodRequest.params.sessionId, methodRequest.params.toolCallId),
+                };
             case GOAL_CONTROL_METHOD:
             case LEGACY_GOAL_CONTROL_METHOD: {
                 const sessionState = this.sessions.get(methodRequest.params.sessionId);
@@ -1209,6 +1220,37 @@ export class CodexAcpServer {
                 return {};
             }
         }
+    }
+
+    /**
+     * Moves the command of a tool call to the background. Codex keeps a command running after its
+     * tool call returns, but the model goes on polling it, so the turn gets a note to stop that. The
+     * note is not user input: it has no steer landing, and the client shows no message for it.
+     */
+    private async backgroundCommand(sessionId: string, toolCallId: string): Promise<boolean> {
+        if (this.providerUpdate !== null) {
+            await this.waitForProviderUpdate();
+        }
+        const sessionState = this.sessions.get(sessionId);
+        if (!sessionState) return false;
+        if (this.recovery !== null && !this.recovery.sessionIsLive(sessionState)) return false;
+        const command = await this.runWithProcessCheck(() => sessionState.asyncTasks.runningCommand(toolCallId));
+        if (command === null) return false;
+        const turnId = await this.getSteerableTurnId(sessionState);
+        if (turnId !== null) {
+            try {
+                await this.runWithProcessCheck(() => this.codexAcpClient.steerTurn({
+                    threadId: sessionId,
+                    turnId,
+                    prompt: [{type: "text", text: backgroundedCommandNote(command)}],
+                    clientUserMessageId: `${BACKGROUNDED_COMMAND_MESSAGE_ID_PREFIX}${randomUUID()}`,
+                }));
+            } catch (error) {
+                // A turn that ended waits on nothing, so its command is in the background already.
+                if (!this.isNoActiveTurnToSteerError(error)) throw error;
+            }
+        }
+        return await sessionState.asyncTasks.background(toolCallId);
     }
 
     /**
@@ -1769,11 +1811,16 @@ export class CodexAcpServer {
         return a === b;
     }
 
+    /** Whether {@link CodexBackgroundTasks} follows the commands of this client's sessions. */
+    private tracksBackgroundCommands(protocolVersion: 1 | 2): boolean {
+        return protocolVersion === 2 || clientSupportsAirCapability(this.clientCapabilities, AIR_ASYNC_TASKS_KEY);
+    }
+
     private createAsyncTasks(sessionId: string): CodexBackgroundTasks {
         const existing = this.sessions.get(sessionId)?.asyncTasks;
         if (this.protocolVersion === 2 && existing) return existing;
         return new CodexBackgroundTasks(
-            this.protocolVersion === 1 && clientSupportsAirCapability(this.clientCapabilities, AIR_ASYNC_TASKS_KEY),
+            this.protocolVersion === 1 && this.tracksBackgroundCommands(1),
             sessionId,
             this.codexAcpClient.appServerClient,
             new ACPSessionConnection(this.connection, sessionId),
@@ -5071,7 +5118,8 @@ export class CodexAcpServer {
     }
 
     private createUserMessageUpdates(item: ThreadItem & { type: "userMessage" }): UpdateSessionEvent[] {
-        if (item.clientId?.startsWith(PLAN_IMPLEMENTATION_MESSAGE_ID_PREFIX)) return [];
+        if (item.clientId?.startsWith(PLAN_IMPLEMENTATION_MESSAGE_ID_PREFIX)
+            || item.clientId?.startsWith(BACKGROUNDED_COMMAND_MESSAGE_ID_PREFIX)) return [];
         // On v2, a message inserted via `session/prompt` is replayed under the id the client
         // provided then (`clientId`), so it round-trips as the same message on reconnect; v1 has
         // no such client-minted id and keeps using Codex's own item id.

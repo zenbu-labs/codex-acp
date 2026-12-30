@@ -169,6 +169,7 @@ describe("session cursors, live, ACP v1 without the capability", () => {
 });
 
 const planImplementationClientId = "codex-acp:plan-implementation:test";
+const backgroundedCommandClientId = "codex-acp-backgrounded-command:test";
 
 function userItem(id: string, clientId: string | null = null): ThreadItem {
     return {type: "userMessage", id, clientId, content: [{type: "text", text: `Text of ${id}`, text_elements: []}]};
@@ -193,7 +194,7 @@ const replayTurns = [
     turn("turn-1", [userItem("u1"), agentItem("a1")]),
     turn("turn-2", [userItem("u2"), agentItem("a2"), userItem("u2-steer"), agentItem("a2-after-steer")]),
     turn("turn-3", [userItem("u3-plan", planImplementationClientId), agentItem("a3")]),
-    turn("turn-4", [agentItem("a4"), userItem("u4-late")]),
+    turn("turn-4", [agentItem("a4"), userItem("u4-note", backgroundedCommandClientId), userItem("u4-late")]),
     turn("turn-5", [userItem("u5"), agentItem("a5")]),
 ];
 

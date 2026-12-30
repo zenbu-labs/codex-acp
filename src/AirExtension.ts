@@ -22,6 +22,7 @@ export const AIR_ASYNC_TASKS_KEY = "asyncTasks";
 export const AIR_RECOMMENDED_CONFIG_VALUE_KEY = "recommendedValue";
 export const AIR_MODEL_REASONING_EFFORTS_KEY = "reasoningEfforts";
 export const AIR_ASYNC_TASKS_BACKGROUNDED_KEY = "backgrounded";
+export const AIR_ASYNC_TASKS_AWAITED_KEY = "awaited";
 export const AIR_AGENT_FILE_CHANGE_REPORT_REQUEST_KEY = "agentFileChangeReportRequest";
 export const AIR_MESSAGE_PHASE_KEY = "phase";
 export const AIR_GOAL_KEY = "goal";
