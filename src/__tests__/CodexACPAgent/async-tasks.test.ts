@@ -1,11 +1,12 @@
 import {describe, expect, it, vi} from "vitest";
 import {EventEmitter} from "node:events";
+import type {ServerNotification} from "../../app-server";
 import type {ThreadItem} from "../../app-server/v2";
 import {ACPSessionConnection, type UpdateSessionEvent} from "../../ACPSessionConnection";
 import {CodexAppServerClient} from "../../CodexAppServerClient";
 import type {CodexConnection} from "../../CodexJsonRpcConnection";
 import {CodexBackgroundTasks} from "../../async-tasks/CodexBackgroundTasks";
-import {ASYNC_TASK_STOP_METHOD} from "../../async-tasks/AsyncTaskExtension";
+import {ASYNC_TASK_BACKGROUND_METHOD, ASYNC_TASK_STOP_METHOD} from "../../async-tasks/AsyncTaskExtension";
 import {CodexSubagentEventRouter} from "../../subagents/CodexSubagentEventRouter";
 import type {
     ThreadBackgroundTerminal,
@@ -71,7 +72,7 @@ describe("Codex background terminal tasks", () => {
             {
                 sessionUpdate: "tool_call_update",
                 toolCallId: "command-1",
-                _meta: {jetbrains: {air: {asyncTasks: {backgrounded: true}}}},
+                _meta: {jetbrains: {air: {asyncTasks: {backgrounded: true, awaited: true}}}},
             },
             {
                 sessionUpdate: "async_task_spawned",
@@ -376,6 +377,81 @@ describe("Codex background terminal tasks", () => {
             asyncTaskId: "command-1",
         })).resolves.toEqual({stopped: true});
         expect(stop).toHaveBeenCalledWith("command-1");
+    });
+
+    it("tells the running turn that the user moved a command to the background", async () => {
+        const fixture = createCodexMockTestFixture();
+        const sessionState = createTestSessionState({sessionId: "thread-1", currentTurnId: "turn-1"});
+        const tasks = createFixture();
+        sessionState.asyncTasks = tasks.tasks;
+        // @ts-expect-error - register the local session for the extension request path
+        fixture.getCodexAcpAgent().sessions.set(sessionState.sessionId, sessionState);
+        const steer = vi.spyOn(fixture.getCodexAppServerClient(), "turnSteer").mockResolvedValue({turnId: "turn-1"});
+        const request = () => fixture.getCodexAcpAgent().extMethod(ASYNC_TASK_BACKGROUND_METHOD, {
+            sessionId: "thread-1",
+            toolCallId: "command-1",
+        });
+
+        tasks.list.mockResolvedValue(page([]));
+        await expect(request()).resolves.toEqual({backgrounded: false});
+        expect(steer).not.toHaveBeenCalled();
+
+        await tasks.tasks.handleNotification(started(command()), "thread-1", "npm test");
+        await expect(request()).resolves.toEqual({backgrounded: true});
+
+        expect(steer).toHaveBeenCalledWith(expect.objectContaining({
+            threadId: "thread-1",
+            expectedTurnId: "turn-1",
+            clientUserMessageId: expect.stringContaining("codex-acp-backgrounded-command:"),
+            input: [expect.objectContaining({text: expect.stringContaining("moved this command to the background: npm test")})],
+        }));
+        expect(tasks.updates.map(update => update.sessionUpdate)).toEqual(["tool_call_update", "async_task_spawned"]);
+
+        await tasks.tasks.handleNotification(completed({...command(), status: "completed", exitCode: 0}), "thread-1");
+        await expect(request()).resolves.toEqual({backgrounded: false});
+        expect(steer).toHaveBeenCalledTimes(1);
+    });
+
+    it("finds a running command whose start event named no process", async () => {
+        const fixture = createFixture();
+        await fixture.tasks.handleNotification(started(command({processId: null})), "thread-1");
+        fixture.list.mockResolvedValue(page([terminal(), terminal({itemId: "command-2", processId: "43"})]));
+
+        await expect(fixture.tasks.runningCommand("command-1")).resolves.toBe("python -m http.server");
+        await expect(fixture.tasks.background("command-1")).resolves.toBe(true);
+        expect(fixture.updates.map(update => (update as {toolCallId?: string}).toolCallId)).toEqual(["command-1", "command-1"]);
+
+        await fixture.tasks.handleNotification(completed({...command(), status: "completed", exitCode: 0}), "thread-1");
+        await expect(fixture.tasks.runningCommand("command-1")).resolves.toBeNull();
+    });
+
+    it("reports whether the model still waits on a background command", async () => {
+        const fixture = createFixture();
+        fixture.list.mockResolvedValue(page([terminal()]));
+        const marks = () => fixture.updates
+            .filter(update => update.sessionUpdate === "tool_call_update")
+            .map(update => (update._meta as any).jetbrains.air.asyncTasks.awaited);
+        const polled = (stdin: string): ServerNotification => ({
+            method: "item/commandExecution/terminalInteraction",
+            params: {threadId: "thread-1", turnId: "turn-1", itemId: "command-1", processId: "42", stdin},
+        });
+        await fixture.tasks.handleNotification(started(command()), "thread-1");
+        await fixture.tasks.sync();
+        expect(marks()).toEqual([true]);
+
+        await fixture.tasks.handleNotification(polled(""), "thread-1");
+        await fixture.tasks.handleNotification(started({type: "reasoning", id: "reasoning-1", summary: [], content: []}), "thread-1");
+        expect(marks()).toEqual([true]);
+
+        await fixture.tasks.handleNotification(started(command({id: "command-2", processId: "43"})), "thread-1");
+        expect(marks()).toEqual([true, false]);
+
+        await fixture.tasks.handleNotification(polled("q"), "thread-1");
+        await fixture.tasks.handleNotification(polled(""), "thread-1");
+        expect(marks()).toEqual([true, false, true]);
+
+        await fixture.tasks.background("command-1");
+        expect(marks()).toEqual([true, false, true, false]);
     });
 
     it("reads every background terminal page", async () => {

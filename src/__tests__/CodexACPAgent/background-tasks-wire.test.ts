@@ -75,7 +75,7 @@ describe.each([1, 2] as const)('Background tasks on ACP v%s', version => {
             {
                 sessionUpdate: "tool_call_update",
                 toolCallId: "command-1",
-                _meta: {jetbrains: {air: {asyncTasks: {backgrounded: true}}}},
+                _meta: {jetbrains: {air: {asyncTasks: {backgrounded: true, awaited: false}}}},
             },
             {
                 sessionUpdate: "async_task_spawned",

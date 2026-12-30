@@ -5,6 +5,7 @@ import type {CodexAppServerClient} from "../CodexAppServerClient";
 import {stripShellPrefix} from "../CommandUtils";
 import {isAbsoluteProtocolPath} from "../PathUtils";
 import {
+    AIR_ASYNC_TASKS_AWAITED_KEY,
     AIR_ASYNC_TASKS_BACKGROUNDED_KEY,
     AIR_ASYNC_TASKS_KEY,
     AIR_META_KEY,
@@ -31,6 +32,8 @@ type Task = {
     cwd?: string;
     standardPublished: boolean;
     reportedExit: boolean;
+    /** Whether the model still waits on the command: a command outlives its tool call while the model polls it. */
+    awaited: boolean;
     standardSend: Promise<void>;
 };
 
@@ -47,6 +50,9 @@ type TerminalSnapshot = {
 };
 
 const LIVE_POLL_MS = 1_000;
+
+/** The items that show that the model went on to other work. */
+const WORK_ITEMS: ReadonlySet<ThreadItem["type"]> = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch"]);
 
 /** One runtime inventory for the AIR extension and the ACP v2 display terminals. */
 export class CodexBackgroundTasks {
@@ -80,6 +86,7 @@ export class CodexBackgroundTasks {
         if (!this.isActive()) return;
         const threadId = notificationThreadId(notification);
         if (threadId === null) return;
+        await this.observeWaiting(notification, threadId);
 
         if (notification.method === "item/started" && notification.params.item.type === "commandExecution") {
             this.observeCommandStarted(notification.params.item, threadId, sessionId, commandTitle);
@@ -100,6 +107,28 @@ export class CodexBackgroundTasks {
         }
     }
 
+    /** Codex reports a poll only after it returns, so a command counts as awaited until the model does other work. */
+    private async observeWaiting(notification: ServerNotification, threadId: string): Promise<void> {
+        if (notification.method === "item/commandExecution/terminalInteraction") {
+            const {itemId, stdin} = notification.params;
+            const task = this.tasks.get(wireTaskId(this.rootSessionId, threadId, itemId));
+            if (task !== undefined && stdin === "") await this.setAwaited(task, true);
+            return;
+        }
+        const startedWork = notification.method === "item/started" && WORK_ITEMS.has(notification.params.item.type);
+        if (!startedWork && notification.method !== "turn/completed") return;
+        for (const task of [...this.tasks.values()]) {
+            if (task.threadId === threadId) await this.setAwaited(task, false);
+        }
+    }
+
+    private async setAwaited(task: Task, awaited: boolean): Promise<void> {
+        if (task.awaited === awaited) return;
+        task.awaited = awaited;
+        if (task.announcement !== null) await task.announcement;
+        if (task.publication === "published" && task.state === "running") await this.publishMark(task);
+    }
+
     private observeCommandStarted(
         item: CommandExecutionItem,
         threadId: string,
@@ -112,7 +141,7 @@ export class CodexBackgroundTasks {
             processId: item.processId,
             command: item.command,
             cwd: item.cwd,
-        }, commandTitle);
+        }, commandTitle, true);
     }
 
     private async observeCommandCompleted(
@@ -225,6 +254,40 @@ export class CodexBackgroundTasks {
         if (this.standard) return this.cancelTerminal(task.sessionId, task.itemId);
         if (task.publication !== "published") return false;
         return this.stopTask(task);
+    }
+
+    /** The command that a tool call of the root session waits on, or `null` when it runs none. */
+    async runningCommand(itemId: string): Promise<string | null> {
+        const task = this.runningRootTask(itemId) ?? await this.findRootTask(itemId);
+        return task === undefined ? null : stripShellPrefix(task.name);
+    }
+
+    /** Publishes a running command of the root session as background work. */
+    async background(itemId: string): Promise<boolean> {
+        const task = this.runningRootTask(itemId);
+        if (task === undefined) return false;
+        await this.setAwaited(task, false);
+        if (this.enabled) await this.announce(task);
+        if (this.reportsStandard(task.sessionId)) await this.publishStandard(task, this.appServerGeneration);
+        return true;
+    }
+
+    /** Finds a command whose start event named no process. The list also has commands that serve their tool call. */
+    private async findRootTask(itemId: string): Promise<Task | undefined> {
+        if (!this.canQueryAppServer() || this.ended.has(wireTaskId(this.rootSessionId, this.rootSessionId, itemId))) return undefined;
+        const snapshot = await this.listAll(this.rootSessionId);
+        if (snapshot === null || !this.queryIsCurrent(snapshot.generation)) return undefined;
+        const terminal = snapshot.terminals.find(entry => entry.itemId === itemId);
+        // The command can end while the list is in flight.
+        if (terminal === undefined || this.ended.has(wireTaskId(this.rootSessionId, this.rootSessionId, itemId))) return undefined;
+        this.remember(this.rootSessionId, this.rootSessionId, terminal);
+        return this.runningRootTask(itemId);
+    }
+
+    private runningRootTask(itemId: string): Task | undefined {
+        if (!this.isActive()) return undefined;
+        const task = this.tasks.get(wireTaskId(this.rootSessionId, this.rootSessionId, itemId));
+        return task?.state === "running" ? task : undefined;
     }
 
     async cancelTerminal(sessionId: string, terminalId: string): Promise<boolean> {
@@ -373,7 +436,7 @@ export class CodexBackgroundTasks {
         }
     }
 
-    private async publishSpawn(task: Task): Promise<void> {
+    private async publishMark(task: Task): Promise<void> {
         await this.session.update({
             sessionUpdate: "tool_call_update",
             toolCallId: task.itemId,
@@ -382,11 +445,16 @@ export class CodexBackgroundTasks {
                     [AIR_META_KEY]: {
                         [AIR_ASYNC_TASKS_KEY]: {
                             [AIR_ASYNC_TASKS_BACKGROUNDED_KEY]: true,
+                            [AIR_ASYNC_TASKS_AWAITED_KEY]: task.awaited,
                         },
                     },
                 },
             },
         }, task.sessionId);
+    }
+
+    private async publishSpawn(task: Task): Promise<void> {
+        await this.publishMark(task);
         await this.session.update({
             sessionUpdate: "async_task_spawned",
             asyncTaskId: task.asyncTaskId,
@@ -442,6 +510,7 @@ export class CodexBackgroundTasks {
         sessionId: string,
         terminal: ThreadBackgroundTerminal,
         commandTitle?: string,
+        awaited = this.appServer.runningTurnId?.(threadId) !== undefined,
     ): Task {
         const asyncTaskId = wireTaskId(this.rootSessionId, threadId, terminal.itemId);
         const existing = this.tasks.get(asyncTaskId);
@@ -466,6 +535,7 @@ export class CodexBackgroundTasks {
             ...(terminal.cwd !== undefined ? {cwd: terminal.cwd} : {}),
             standardPublished: false,
             reportedExit: false,
+            awaited,
             standardSend: Promise.resolve(),
         };
         this.tasks.set(asyncTaskId, task);

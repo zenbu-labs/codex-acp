@@ -88,6 +88,18 @@ describe('CodexACPAgent - initialize', () => {
         expect(session).not.toHaveProperty("options");
     });
 
+    it.each([
+        {version: 1, capabilities: [], advertised: undefined},
+        {version: 1, capabilities: ["asyncTasks"], advertised: {background: true}},
+        {version: 2, capabilities: [], advertised: {background: true}},
+    ] as const)("advertises moving commands to the background where it tracks them (v$version, $capabilities)", async ({version, capabilities, advertised}) => {
+        const _meta = {jetbrains: {air: {version: 1, capabilities: [...capabilities]}}};
+        const response = version === 1
+            ? await agent.initialize({protocolVersion: 1, clientCapabilities: {_meta}})
+            : await agent.initializeV2({protocolVersion: 2, info: {name: "client", version: "1"}});
+        expect(response._meta?.["asyncTasks"]).toEqual(advertised);
+    });
+
     it('should advertise the AIR extension only to AIR', async () => {
         const result = await agent.initialize({
             protocolVersion: acp.PROTOCOL_VERSION,

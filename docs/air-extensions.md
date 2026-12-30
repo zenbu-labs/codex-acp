@@ -234,7 +234,7 @@ The adapter sends these keys only to AIR. "AIR" in the gate column means that th
 | `permission` | permission option `_meta.jetbrains.air` | `{version: 1, description}` | AIR |
 | `recommendedValue` | `model` and `reasoning_effort` config options, `_meta.jetbrains.air` | option value string | `recommendedValue` |
 | `reasoningEfforts` | entry of the `model` config option, `_meta.jetbrains.air` | `{values, recommended?}` | AIR |
-| `asyncTasks` | `tool_call_update._meta.jetbrains.air` | `{backgrounded: true}` | `asyncTasks` |
+| `asyncTasks` | `tool_call_update._meta.jetbrains.air` | `{backgrounded: true, awaited: boolean}` | `asyncTasks` |
 | `agentFileChangeReportRequest` | `session/prompt` request `_meta.jetbrains.air` (client to agent) | `{version: 1, requestId}` | `agentFileChangeReport` |
 | `agentFileChangeReport` | `session_info_update._meta.jetbrains.air` | report object | `agentFileChangeReport` |
 | `sessionFailure` | `session_info_update._meta.jetbrains.air` or `PromptResponse._meta.jetbrains.air` | failure record | `sessionFailure` |
@@ -844,6 +844,9 @@ ACP v2 uses standard terminals and background snapshots. See [background work](b
 - The adapter reads the active processes from `thread/backgroundTerminals/list`.
 - Before the spawn update, it marks the command tool call with `_meta.jetbrains.air.asyncTasks.backgrounded: true`.
   AIR then keeps the command card active without a second copy of its output.
+- The mark carries `awaited`: whether the model still waits on the command. A command outlives its tool call after at most 30 seconds, but the model goes on polling it.
+  `awaited` is `true` until the model starts other work, the turn ends, or the client moves the command to the background. A later poll makes it `true` again.
+  The adapter sends the mark again when `awaited` changes.
 - It sends `async_task_spawned` with `taskType: "shell"`, `showInTranscript: false`, `canStop: true`, and `toolCallId`.
   The name is the command title. The existing command card owns the output.
 - For a root command, the command item id is both the async task id and the tool call id.
@@ -868,6 +871,20 @@ The client sends `_session/async_task/stop`:
 
 The adapter resolves the process id and calls `thread/backgroundTerminals/terminate`.
 It returns `{ "stopped": true }` after app-server accepts the termination.
+
+### Background request
+
+The adapter announces `_meta.asyncTasks.background: true` in the `initialize` response, on ACP v1 only to a client with the `asyncTasks` capability.
+The client sends `_session/async_task/background` to stop the model from waiting on a running command:
+
+```json
+{ "sessionId": "thread-id", "toolCallId": "command-item-id" }
+```
+
+Codex has no request for this. The adapter steers the running turn with a note that tells the model to stop polling the command.
+Codex cuts the model's current poll short for the note. The client gets no user message for it.
+The adapter then publishes the command as an async task and returns `{ "backgrounded": true }`.
+It returns `{ "backgrounded": false }` when the tool call runs no command in the root session.
 
 ## Agent file-change report
 

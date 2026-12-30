@@ -12,7 +12,9 @@ import {
     type GoalControlRequest,
 } from "./GoalExtension";
 import {
+    ASYNC_TASK_BACKGROUND_METHOD,
     ASYNC_TASK_STOP_METHOD,
+    type AsyncTaskBackgroundExtRequest,
     type AsyncTaskStopExtRequest,
 } from "./async-tasks/AsyncTaskExtension";
 
@@ -102,6 +104,7 @@ export type ExtMethodRequest =
     | SessionReadExtRequest
     | GoalControlExtRequest
     | AsyncTaskStopExtRequest
+    | AsyncTaskBackgroundExtRequest
     | SessionRewindExtRequest
 
 export function isExtMethodRequest(request: { method: string, params: Record<string, unknown> }): request is ExtMethodRequest {
@@ -113,6 +116,7 @@ export function isExtMethodRequest(request: { method: string, params: Record<str
         || request.method === SESSION_STEERING_METHOD
         || request.method === SESSION_READ_METHOD
         || request.method === ASYNC_TASK_STOP_METHOD
+        || request.method === ASYNC_TASK_BACKGROUND_METHOD
         || request.method === SESSION_REWIND_METHOD;
 }
 

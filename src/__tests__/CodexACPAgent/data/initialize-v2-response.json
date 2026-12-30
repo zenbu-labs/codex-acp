@@ -72,6 +72,9 @@
     "steering": {
       "supported": true
     },
+    "asyncTasks": {
+      "background": true
+    },
     "sessionRead": {
       "supported": true
     },
