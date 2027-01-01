@@ -64,6 +64,7 @@ export class AcpV2SessionInfo {
     private applyMetadata(patch: unknown): void {
         if (patch === null) this.metadata.clear();
         else if (isRecord(patch)) for (const [key, value] of Object.entries(patch)) {
+            if (key === "zenbu-labs/toolGeneration") continue;
             if (value === null) this.metadata.delete(key);
             else this.metadata.set(key, value);
         }

@@ -14,6 +14,15 @@ function deferred() {
 }
 
 describe("V2 session metadata", () => {
+    it("delivers tool preparation only to the live session", async () => {
+        const sent: Update[] = [];
+        const info = new AcpV2SessionInfo(async update => { sent.push(update); });
+        const alert: Update = {sessionUpdate: "session_info_update", _meta: {"zenbu-labs/toolGeneration": true}};
+        await info.update(alert);
+        await info.snapshot("Current");
+        expect(sent).toEqual([alert, {sessionUpdate: "session_info_update", title: "Current", _meta: null}]);
+    });
+
     it("uses shallow patches, explicit removals, and a clear before resynchronization", async () => {
         const sent: Update[] = [];
         const info = new AcpV2SessionInfo(async update => { sent.push(update); });

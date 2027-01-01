@@ -1318,7 +1318,9 @@ export class CodexAcpClient {
             apiType: activeProvider.apiType,
             baseUrl: activeProvider.baseUrl,
         });
-        const overrides = mcpServers.length ? expandConfigTables(this.config, "mcp_servers", "features") : this.config;
+        const concurrent = process.env["CODEX_ACP_CONCURRENT_SUMMARIES"] === "1";
+        const overrides = mcpServers.length ? expandConfigTables(this.config, "mcp_servers", "features")
+            : concurrent ? expandConfigTables(this.config, "features") : this.config;
         const mergedConfig = {
             ...disableUnsupportedSkills(forceGitRootTurnDiffPaths(mergeGatewayConfig(overrides, this.gatewayConfig))),
             projects: Object.fromEntries(sessionRoots.map(root => [root, {
@@ -1327,7 +1329,7 @@ export class CodexAcpClient {
         };
         const configWithWorkspaceRoots = mergeSandboxWorkspaceWriteRoots(mergedConfig, additionalDirectories);
         const {effectiveConfig, permissionProfileMetadata, readOption} = await this.readWorkspaceConfig(projectPath, additionalDirectories);
-        if (process.env["CODEX_ACP_CONCURRENT_SUMMARIES"] === "1"
+        if (concurrent
             && readOption(config => recordOrNull(config["features"])?.["concurrent_reasoning_summaries"]) === undefined) {
             const existing = recordOrNull(configWithWorkspaceRoots["features"]);
             configWithWorkspaceRoots["features"] = {...existing, concurrent_reasoning_summaries: true};

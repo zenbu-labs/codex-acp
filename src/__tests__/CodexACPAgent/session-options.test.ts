@@ -43,10 +43,11 @@ describe.each([1, 2] as const)("ACP v%s session options", version => {
     it.each([undefined, false])("defaults to concurrent summaries while respecting %s", async configured => {
         vi.stubEnv("CODEX_ACP_CONCURRENT_SUMMARIES", "1");
         try {
-            const {start} = await connect();
+            const {start} = await connect({codexConfig: {"features.fast_mode": false}});
             h.setCodexResponse("config/read", async () => ({config: {features: {concurrent_reasoning_summaries: configured}}}));
             await h.request("session/new", {cwd, mcpServers: []});
             const params = start.mock.calls[0] as unknown as [{config: {features?: {concurrent_reasoning_summaries?: boolean}}}];
+            expect(params[0].config.features).toMatchObject({fast_mode: false});
             expect(params[0].config.features?.concurrent_reasoning_summaries).toBe(configured === undefined ? true : undefined);
         } finally {
             vi.unstubAllEnvs();
