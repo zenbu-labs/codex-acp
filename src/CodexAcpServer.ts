@@ -1,3 +1,5 @@
+import {createInterface} from "node:readline";
+import {toolGeneration} from "./ToolGeneration";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {RequestError, type SessionId, type SessionModeState} from "@agentclientprotocol/sdk/unstable";
 import {CodexEventHandler, type CompletedPlan, failureWasShownAsMessage, SessionFailureIds} from "./CodexEventHandler";
@@ -3155,6 +3157,21 @@ export class CodexAcpServer {
         }
         const process = state.connection.process;
         state.stderrProcess = process;
+        if (globalThis.process.env["CODEX_ACP_TOOL_GENERATION"] === "1") {
+            const lines = createInterface({input: process.stderr});
+            lines.on("line", line => {
+                if (state.connection.process !== process) return;
+                const signal = toolGeneration(line);
+                if (!signal) return;
+                const {sessionId, turnId} = signal;
+                if (this.sessions.get(sessionId)?.codexReportedRunningTurnId !== turnId || this.sessionIsClosing(sessionId)) return;
+                void this.connection.notify(acp.methods.client.session.update, {
+                    sessionId,
+                    update: {sessionUpdate: "session_info_update", _meta: {"zenbu-labs/toolGeneration": true}},
+                }).catch(error => logger.error("Failed to report tool generation", error));
+            });
+            lines.on("error", () => lines.close());
+        }
         process.stderr.addListener("data", (data: Buffer) => {
             // Late output of an old app-server does not belong in the crash report of the new one.
             if (state.connection.process !== process) return;
