@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {ServerNotification} from "../../app-server";
 import {AgentMode} from "../../AgentMode";
 import type {SessionState} from "../../CodexAcpServer";
@@ -19,10 +19,6 @@ describe("CodexEventHandler - plan events", () => {
     beforeEach(() => {
         mockFixture = createCodexMockTestFixture();
         vi.clearAllMocks();
-    });
-
-    afterEach(() => {
-        vi.useRealTimers();
     });
 
     const sessionState: SessionState = createTestSessionState({
@@ -203,7 +199,7 @@ describe("CodexEventHandler - plan events", () => {
         expect(notify.mock.calls).toEqual(expected.map(update => ["session/update", {sessionId, update}]));
     });
 
-    describe("plan update coalescing", () => {
+    describe("plan update streaming", () => {
         function createHandler(notify = vi.fn(async (_method: unknown, _params: unknown) => {})) {
             const connection = {
                 notify,
@@ -262,45 +258,34 @@ describe("CodexEventHandler - plan events", () => {
             };
         }
 
-        it("coalesces many small deltas and emits the complete final snapshot", async () => {
+        it("sends each snapshot before completion without waiting for a timer", async () => {
             vi.useFakeTimers();
             const {handler, planUpdates} = createHandler();
-            let fullText = "";
-
-            for (let index = 0; index < 200; index += 1) {
-                const delta = `${index % 10}`;
-                fullText += delta;
-                await handler.handleNotification(planDelta("plan-many", delta));
-                if (index % 10 === 9) {
-                    await vi.advanceTimersByTimeAsync(25);
-                }
+            try {
+                await handler.handleNotification(planDelta("plan", "A"));
+                expect(planUpdates()).toEqual([{type: "markdown", planId: "plan", content: "A"}]);
+                await handler.handleNotification(planDelta("plan", "B"));
+                expect(planUpdates().map(plan => plan.content)).toEqual(["A", "AB"]);
+            } finally {
+                vi.useRealTimers();
+                await handler.dispose();
             }
-            await handler.handleNotification(completedPlan("plan-many", fullText));
-
-            expect(planUpdates().length).toBeLessThan(20);
-            expect(planUpdates().length).toBeGreaterThan(1);
-            expect(planUpdates().at(-1)).toEqual({type: "markdown", planId: "plan-many", content: fullText});
-            await handler.dispose();
         });
 
-        it.each(["completed", "interrupted"] as const)("flushes a pending snapshot when the turn is %s", async status => {
-            vi.useFakeTimers();
+        it.each(["completed", "interrupted"] as const)("does not repeat the snapshot when the turn is %s", async status => {
             const {handler, planUpdates} = createHandler();
             await handler.handleNotification(planDelta("plan-boundary", "full pending plan"));
 
             await handler.handleNotification(completedTurn(status));
 
             expect(planUpdates()).toEqual([{type: "markdown", planId: "plan-boundary", content: "full pending plan"}]);
-            await vi.advanceTimersByTimeAsync(1_000);
             expect(planUpdates()).toHaveLength(1);
             await handler.dispose();
         });
 
         it("does not duplicate an identical completed snapshot", async () => {
-            vi.useFakeTimers();
             const {handler, planUpdates} = createHandler();
             await handler.handleNotification(planDelta("plan-same", "same text"));
-            await vi.advanceTimersByTimeAsync(150);
 
             await handler.handleNotification(completedPlan("plan-same", "same text"));
 
@@ -308,8 +293,7 @@ describe("CodexEventHandler - plan events", () => {
             await handler.dispose();
         });
 
-        it("serializes an in-flight throttled snapshot before the completed snapshot", async () => {
-            vi.useFakeTimers();
+        it("serializes an in-flight snapshot before the completed snapshot", async () => {
             let releaseFirstSend!: () => void;
             let markFirstSendStarted!: () => void;
             const firstSendStarted = new Promise<void>(resolve => {
@@ -326,25 +310,22 @@ describe("CodexEventHandler - plan events", () => {
                 await firstSendReleased;
             });
             const {handler, planUpdates} = createHandler(notify);
-            await handler.handleNotification(planDelta("plan-race", "partial"));
+            const first = handler.handleNotification(planDelta("plan-race", "partial"));
 
-            await vi.advanceTimersByTimeAsync(150);
             await firstSendStarted;
             const completion = handler.handleNotification(completedPlan("plan-race", "partial and final"));
             releaseFirstSend();
-            await completion;
+            await Promise.all([first, completion]);
 
             expect(planUpdates().map(plan => plan.content)).toEqual(["partial", "partial and final"]);
             await handler.dispose();
         });
 
-        it("flushes and cancels pending work when disposed", async () => {
-            vi.useFakeTimers();
+        it("does not repeat the snapshot when disposed", async () => {
             const {handler, planUpdates} = createHandler();
             await handler.handleNotification(planDelta("plan-dispose", "last session snapshot"));
 
             await handler.dispose();
-            await vi.advanceTimersByTimeAsync(1_000);
 
             expect(planUpdates()).toEqual([
                 {type: "markdown", planId: "plan-dispose", content: "last session snapshot"},
@@ -352,7 +333,6 @@ describe("CodexEventHandler - plan events", () => {
         });
 
         it("keeps independently streamed plans separate", async () => {
-            vi.useFakeTimers();
             const {handler, planUpdates} = createHandler();
             await handler.handleNotification(planDelta("plan-a", "A1"));
             await handler.handleNotification(planDelta("plan-b", "B1"));
@@ -362,6 +342,8 @@ describe("CodexEventHandler - plan events", () => {
             await handler.handleNotification(completedTurn("completed"));
 
             expect(planUpdates()).toEqual([
+                {type: "markdown", planId: "plan-a", content: "A1"},
+                {type: "markdown", planId: "plan-b", content: "B1"},
                 {type: "markdown", planId: "plan-a", content: "A1A2"},
                 {type: "markdown", planId: "plan-b", content: "B1B2"},
             ]);

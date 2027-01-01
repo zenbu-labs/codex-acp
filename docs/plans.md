@@ -32,8 +32,7 @@ A checklist update is an `items` plan:
 
 Codex has no step priority, so every entry has `priority: "medium"`.
 
-A Markdown plan is sent as `markdown` snapshots while Codex writes it, at most
-one every 150 ms. The last snapshot has the text of the completed item.
+The adapter sends a `markdown` snapshot for each nonempty plan delta from Codex. The last snapshot has the text of the completed item.
 Session replay sends one snapshot for each saved plan.
 
 ```json

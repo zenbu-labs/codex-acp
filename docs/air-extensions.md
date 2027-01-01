@@ -679,7 +679,7 @@ It does not declare the AIR `planFile` capability.
 Codex writes a Markdown plan in plan mode. The adapter streams it:
 
 - A client that declares the draft `clientCapabilities.plan` gets `plan_update` with `plan = {type: "markdown", planId, content}`.
-  The adapter throttles these updates to one per 150 ms.
+  The adapter sends an update for each nonempty plan delta.
 - With `planContentDelta`, the first report of a plan carries the whole text.
   Each later report carries `plan.content: ""` and the appended text in `_meta.jetbrains.air.contentDelta`.
   The client appends that text to the plan content.

@@ -208,10 +208,6 @@ async function runInWorkspace(
     await client.waitForSessionNotifications(SESSION_ID);
 
     for (const step of scenario.steps ?? []) {
-        if ("waitMs" in step) {
-            await new Promise(resolve => setTimeout(resolve, step.waitMs));
-            continue;
-        }
         if ("notify" in step) {
             fixture.sendServerNotification(step.notify);
             await client.waitForSessionNotifications(SESSION_ID);
