@@ -37,7 +37,12 @@ export function startCodexConnection(
     appServerStartupArgs: string[] = ["app-server"],
     options: StartCodexConnectionOptions = {},
 ): CodexConnection {
-    const spawnEnv = env ?? process.env;
+    const spawnEnv = {...(env ?? process.env)};
+    if (process.env["CODEX_ACP_TOOL_GENERATION"] === "1") {
+        delete spawnEnv["CODEX_ACP_TOOL_GENERATION"];
+        spawnEnv["LOG_FORMAT"] ??= "json";
+        spawnEnv["RUST_LOG"] ??= "warn,codex_core=info,codex_core::stream_events_utils=debug";
+    }
 
     let codex: ChildProcessWithoutNullStreams;
     if (codexPath) {

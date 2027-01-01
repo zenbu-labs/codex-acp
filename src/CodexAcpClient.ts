@@ -1326,7 +1326,12 @@ export class CodexAcpClient {
             }])),
         };
         const configWithWorkspaceRoots = mergeSandboxWorkspaceWriteRoots(mergedConfig, additionalDirectories);
-        const {effectiveConfig, permissionProfileMetadata} = await this.readWorkspaceConfig(projectPath, additionalDirectories);
+        const {effectiveConfig, permissionProfileMetadata, readOption} = await this.readWorkspaceConfig(projectPath, additionalDirectories);
+        if (process.env["CODEX_ACP_CONCURRENT_SUMMARIES"] === "1"
+            && readOption(config => recordOrNull(config["features"])?.["concurrent_reasoning_summaries"]) === undefined) {
+            const existing = recordOrNull(configWithWorkspaceRoots["features"]);
+            configWithWorkspaceRoots["features"] = {...existing, concurrent_reasoning_summaries: true};
+        }
         if (mcpServers.length === 0) {
             return {config: configWithWorkspaceRoots, skippedMcpServers: [], ...permissionProfileMetadata};
         }

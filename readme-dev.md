@@ -12,6 +12,8 @@ Set `CODEX_PATH` to run a different Codex binary; versions other than the one sp
 - `INITIAL_AGENT_MODE` - initial mode id: `read-only`, `workspace-write`, `agent`, `agent-full-access`, or `permission-profile:<profile-id>`. See [permission profile selection](docs/permission-profiles.md).
 - `NO_BROWSER` - hide browser-based ChatGPT auth when set.
 - `APP_SERVER_LOGS` - directory for adapter logs.
+- `CODEX_ACP_TOOL_GENERATION=1` enables early tool notifications. When the app server reports a function or custom tool in its JSON diagnostics for the active thread and turn, the adapter sends a `session_info_update` with `_meta["zenbu-labs/toolGeneration"] = true`. The tool name and arguments arrive separately. Existing `LOG_FORMAT` and `RUST_LOG` settings take precedence. Clients must handle missing diagnostics and turns that end before execution.
+- `CODEX_ACP_CONCURRENT_SUMMARIES=1` enables concurrent reasoning summaries when the workspace and session leave the feature unset.
 - `CODEX_ACP_APP_SERVER_CRASH_LIMIT` - how many crashes of the Codex app-server in the crash window stop its automatic restart (default `5`).
 - `CODEX_ACP_APP_SERVER_CRASH_WINDOW_MS` - the crash window in milliseconds (default `300000`, 5 minutes).
 - `CODEX_ACP_PROMPT_SUGGESTIONS` - set to `false` to turn off the predicted follow-up prompt for AIR. It costs one extra model call per turn on the session's model, mostly from cached context.

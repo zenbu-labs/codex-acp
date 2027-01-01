@@ -40,6 +40,19 @@ describe.each([1, 2] as const)("ACP v%s session options", version => {
 
     afterEach(() => h?.connection.close());
 
+    it.each([undefined, false])("defaults to concurrent summaries while respecting %s", async configured => {
+        vi.stubEnv("CODEX_ACP_CONCURRENT_SUMMARIES", "1");
+        try {
+            const {start} = await connect();
+            h.setCodexResponse("config/read", async () => ({config: {features: {concurrent_reasoning_summaries: configured}}}));
+            await h.request("session/new", {cwd, mcpServers: []});
+            const params = start.mock.calls[0] as unknown as [{config: {features?: {concurrent_reasoning_summaries?: boolean}}}];
+            expect(params[0].config.features?.concurrent_reasoning_summaries).toBe(configured === undefined ? true : undefined);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it("previews new and stored options without opening a thread or sending session updates", async () => {
         const {start, resume} = await connect();
         const fresh = await h.request("session/options", {cwd, additionalDirectories: null, sessionId: null});
