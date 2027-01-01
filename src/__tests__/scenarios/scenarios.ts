@@ -11,8 +11,6 @@ export const CHILD_THREAD_ID = "child-thread";
 
 export type ScenarioStep =
     | {notify: Record<string, unknown>}
-    /** Waits longer than the throttle of the plan stream. */
-    | {waitMs: number}
     | {request: {method: string; params: unknown}; permissionOptionId?: string; elicitation?: unknown};
 
 export type Scenario = {
@@ -403,9 +401,7 @@ export const SCENARIOS: Scenario[] = [
         name: "plan-stream",
         steps: [
             notify("item/plan/delta", {itemId: "plan-3", delta: "# Plan\n\n"}),
-            {waitMs: 250},
             notify("item/plan/delta", {itemId: "plan-3", delta: "1. Read."}),
-            {waitMs: 250},
             notify("item/plan/delta", {itemId: "plan-3", delta: "\n2. Write."}),
             completed({type: "plan", id: "plan-3", text: "# Plan\n\n1. Read.\n2. Write."}),
         ],

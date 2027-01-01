@@ -154,11 +154,12 @@ describe('Plans, compaction, notices and commands over ACP v2', () => {
         const item = {type: "plan" as const, id: "plan-item-1", text: ""};
         await send([
             {method: "item/started", params: {threadId: sessionId, turnId, startedAtMs: 0, item}},
-            {method: "item/plan/delta", params: {threadId: sessionId, turnId, itemId: item.id, delta: "1. Add the mapping."}},
+            {method: "item/plan/delta", params: {threadId: sessionId, turnId, itemId: item.id, delta: "1. Add"}},
+            {method: "item/plan/delta", params: {threadId: sessionId, turnId, itemId: item.id, delta: " the mapping."}},
             {method: "item/completed", params: {threadId: sessionId, turnId, completedAtMs: 1, item}},
         ]);
 
-        await vi.waitFor(() => expect(updates).toHaveLength(1));
+        await vi.waitFor(() => expect(updates).toHaveLength(2));
         await expect(dump(updates)).toMatchFileSnapshot('data/plans-v2-markdown.json');
     });
 
